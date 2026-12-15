@@ -1,0 +1,542 @@
+---
+title: "stochastic collider simulations"
+author: "Solomon Beer, University of Galway"
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE)
+library(ggplot2)
+library(ggdag)
+library(geex)
+```
+
+```{r}
+# DAG coords
+coords <- list(
+  x = c(X1 = 1, X2 = 3, C1 = 2, U = 4, Y = 5),
+  y = c(X1 = 0, X2 = 0, C1 = 1, U = 1.5, Y = -0.5)
+)
+
+dag1 <- dagify(
+  Y ~ U,
+  X2 ~ X1 + C1,
+  C1 ~ U + X1,
+  coords = coords
+)
+
+dag2 <- dagify(
+  Y ~ U + X2,
+  X2 ~ X1 + C1,
+  C1 ~ U + X1,
+  coords = coords
+)
+```
+
+```{r, echo=TRUE}
+# estimating functions
+estFUN <- function(data) {
+  
+  function(theta) {
+
+    # residualisation
+    alpha0 <- theta[1]
+    alpha1 <- theta[2]
+
+    r1 <- data$C1 - alpha0 - alpha1 * data$X1
+
+    # FWL
+    gamma10 <- theta[3]
+    gamma11 <- theta[4]
+
+    gamma20 <- theta[5]
+    gamma21 <- theta[6]
+
+    gammaA0 <- theta[7]
+    gammaA1 <- theta[8]
+
+    delta0 <- theta[9]
+    delta1 <- theta[10]
+
+    tx1 <- data$X1 - gamma10 - gamma11 * r1
+    tx2 <- data$X2 - gamma20 - gamma21 * r1
+
+    txA <- (data$X1 + data$X2) -
+      gammaA0 - gammaA1 * r1
+
+    y_res <- data$Y - delta0 - delta1 * r1
+
+    # regressions
+    eta1 <- theta[11]
+    beta1 <- theta[12]
+
+    eta2 <- theta[13]
+    beta2 <- theta[14]
+
+    etaA <- theta[15]
+    betaA <- theta[16]
+
+    eps1 <- y_res - eta1 - beta1 * tx1
+    eps2 <- y_res - eta2 - beta2 * tx2
+    epsA <- y_res - etaA - betaA * txA
+    
+    # stack equations
+    c(
+      # residualisation
+      r1,
+      data$X1 * r1,
+
+      # FWL 
+      tx1,
+      r1 * tx1,
+
+      tx2,
+      r1 * tx2,
+
+      txA,
+      r1 * txA,
+
+      y_res,
+      r1 * y_res,
+
+      # regressions
+      eps1,
+      tx1 * eps1,
+
+      eps2,
+      tx2 * eps2,
+
+      epsA,
+      txA * epsA
+      
+    )
+  }
+}
+
+
+
+DME_SLCMA = function(data){
+  
+  # DME SLCMA
+  # residualisation
+  m1 = lm(C1 ~ X1, data=data)
+  data$r1 = resid(m1)
+  
+  # FWL
+  m2 = lm(X1 ~ r1, data=data)
+  data$tx1 = resid(m2)
+  m3 = lm(X2 ~ r1, data=data)
+  data$tx2 = resid(m3)
+  m4 = lm(I(X1 + X2) ~ r1, data=data)
+  data$txA = resid(m4)
+  m5 = lm(Y ~ r1, data=data)
+  data$y_res = resid(m5)
+  
+  # Regressions
+  m6 <- lm(y_res ~ tx1, data = data)
+  m7 <- lm(y_res ~ tx2, data = data)
+  m8 <- lm(y_res ~ txA, data = data)
+  
+  # Starting values for geex
+  start <- c(
+    coef(m1),
+    coef(m2),
+    coef(m3),
+    coef(m4),
+    coef(m5),
+    coef(m6),
+    coef(m7),
+    coef(m8)
+  )
+
+  results <- m_estimate(
+    estFUN = estFUN,
+    data = data,
+    root_control = setup_root_control(
+      start = start
+    )
+  )
+
+  sw.coefs = results@estimates[c(12,14,16)]
+  t_obs = sw.coefs / sqrt(diag(vcov(results)[c(12,14,16),c(12,14,16)]))
+  
+  return(c(sw.coefs, t_obs))
+}
+
+SLCMA = function(data){
+  
+  # selection
+  e1 = lm(Y ~ X1, data=data)$coef[2]
+  e2 = lm(Y ~ X2, data=data)$coef[2]
+  eA = lm(Y ~ I(X1 + X2), data=data)$coef[2]
+  
+  # standardised
+  s1 = e1*sd(data$X1)
+  s2 = e2*sd(data$X2)
+  sA = eA*sd(data$X1 + data$X2)
+  
+  return(c(e1,e2,eA,s1,s2,sA))
+}
+```
+
+### Scenario A
+```{r}
+dag1 |> ggplot(aes(x = x, y = y, xend = xend, yend = yend)) +
+  geom_dag_point() +
+  geom_dag_edges() +
+  geom_dag_text(col = "white") +
+  theme_dag()
+```
+
+```{r, echo=TRUE}
+set.seed(2512)
+
+# set generating normal distribution standard deviation
+s = 0.01
+
+# out.df
+out.df = data.frame(iter = integer(),
+                    s.te1 = numeric(),
+                    s.te2 = numeric(),
+                    s.teA = numeric(),
+                    s.s1 = numeric(),
+                    s.s2 = numeric(),
+                    s.sA = numeric(),
+                    dme.te1 = numeric(),
+                    dme.te2 = numeric(),
+                    dme.teA = numeric(),
+                    dme.ts1 = numeric(),
+                    dme.ts2 = numeric(),
+                    dme.tsA = numeric()
+                    )
+
+for(i in 1:1000){
+  # simulate variables
+  X1 = rnorm(100, sd = s)
+  U = rnorm(100, sd = s)
+  C1 = rnorm(100, sd = s) + 0.1*X1 + 0.5*U
+  X2 = rnorm(100, sd = s) + 0.1*X1 + 0.5*C1
+  Y = rnorm(100, sd = s) + 0.5*U
+  data = data.frame(X1,X2,C1,Y)
+
+  out1 = DME_SLCMA(data)
+  out2 = SLCMA(data)
+  
+  if(i %% 25 == 0){
+    print(i)
+    print(Sys.time())
+  }
+  
+  out.df = rbind(out.df, c(i, out2, out1))
+}
+
+colnames(out.df) = c("iteration", "slcma.x1", "slcma.x2", "slcma.xA", "slcma.sx1", "slcma.sx2", "slcma.sxA",
+                    "dme.slcma.x1", "dme.slcma.x2", "dme.slcma.xA", "dme.slcma.tsx1", "dme.slcma.tsx2", "dme.slcma.tsxA")
+out.df
+
+substrRight <- function(x, n){
+  substr(x, nchar(x)-n+1, nchar(x))
+}
+
+
+out.df$slcma.selection = substrRight(colnames(out.df[,5:7])[max.col(out.df[,5:7],ties.method="first")], 2)
+out.df$dme.selection = substrRight(colnames(out.df[,11:13])[max.col(out.df[,11:13],ties.method="first")], 2)
+out.df$agree = out.df$slcma.selection == out.df$dme.selection
+
+# want to keep the effect columns of the DME SLCMA selection
+indx = matrix(rep(rep(0,nrow(out.df)), 4), nrow = nrow(out.df))
+for(i in 1:nrow(out.df)){
+  indx[i,] <- which(grepl(out.df$dme.selection[i], colnames(out.df)))
+}
+
+t.mat = matrix(rep(rep(0,nrow(out.df)),4), nrow = nrow(out.df))
+
+for(i in 1:nrow(t.mat)){
+  t.mat[i,1:4] = unlist(c(unname(out.df[i,indx[i,]])))
+}
+
+plotting.df = data.frame(t.mat)
+plotting.df$iteration = out.df$iteration
+plotting.df$dme.selection = out.df$dme.selection
+plotting.df$slcma.selection = out.df$slcma.selection
+plotting.df$agree = out.df$agree
+colnames(plotting.df)[1:4] = c("slcma.es", "slcma.ses", "dme.es", "dme.ts")
+
+# tables of agreements
+s1.tb1 = plotting.df %>% dplyr::group_by(agree,dme.selection) %>% dplyr::count()
+s1.tb2 = plotting.df %>% dplyr::group_by(agree,dme.selection,slcma.selection) %>% dplyr::count()
+
+# Get number of DME selections
+s1.x1.title = s1.tb1[1,3] + s1.tb1[4,3]
+s1.x2.title = s1.tb1[2,3] + s1.tb1[5,3]
+s1.xA.title = s1.tb1[3,3] + s1.tb1[6,3]
+
+# split into plots based on dme.selection
+plotting.df %>% dplyr::filter(dme.selection == "x1") %>%
+  dplyr::select(c(5,1,3)) %>%
+  tidyr::pivot_longer(!iteration, names_to = "Method", values_to = "Estimate") %>%
+  ggplot(aes(y=Estimate,fill=Method)) +
+  scale_fill_discrete(labels = c("DME SLCMA", "SLCMA")) +
+  geom_hline(yintercept = 0) +
+  geom_boxplot() + 
+  labs(title = paste0("Number of iterations DME SLCMA selected X1: ", s1.x1.title)) +
+  theme_minimal()
+
+plotting.df %>% dplyr::filter(dme.selection == "x2") %>%
+  dplyr::select(c(5,1,3)) %>%
+  tidyr::pivot_longer(!iteration, names_to = "Method", values_to = "Estimate") %>%
+  ggplot(aes(y=Estimate,fill=Method)) +
+  scale_fill_discrete(labels = c("DME SLCMA", "SLCMA")) +
+  geom_hline(yintercept = 0) +
+  geom_boxplot() + 
+  labs(title = paste0("Number of iterations DME SLCMA selected X2: ", s1.x2.title)) +
+  theme_minimal()
+
+plotting.df %>% dplyr::filter(dme.selection == "xA") %>%
+  dplyr::select(c(5,1,3)) %>%
+  tidyr::pivot_longer(!iteration, names_to = "Method", values_to = "Estimate") %>%
+  ggplot(aes(y=Estimate,fill=Method)) +
+  scale_fill_discrete(labels = c("DME SLCMA", "SLCMA")) +
+  geom_hline(yintercept = 0) +
+  #geom_hline(yintercept = 0.0625, colour = "red") +
+  geom_boxplot() + 
+  labs(title = paste0("Number of iterations DME SLCMA selected A: ", s1.xA.title)) +
+  theme_minimal()
+
+## whilst there is no effect of exposures on outcome
+# are selecting between three nulls
+# and selecting the largest of these
+# which is one reason why (especially for x1)
+
+# truth: no exposures effects te1, te2, teA = 0
+# biased: X1: 0 X2: 0.5*0.5*0.5=0.125 A: 0.125/2=0.0625
+
+s1.tb2 %>% dplyr::arrange(dme.selection, slcma.selection)
+
+write.csv(out.df, file = "collider.scen1.out.df.csv")
+
+## separate plot - X1, X2, A estimates over all iterations
+out.df %>% dplyr::select(iteration,slcma.x1,dme.slcma.x1) %>%
+  pivot_longer(!iteration, values_to = "Estimate", names_to = "Method") %>%
+  ggplot(aes(y = Estimate, fill = Method)) +
+  geom_hline(yintercept = 0, colour = "red") +
+  #geom_hline(yintercept = 0) +
+  scale_fill_discrete(labels = c("DME SLCMA", "SLCMA")) +
+  geom_boxplot() +
+  labs(title = "X1 estimates over 1000 iterations") +
+  theme_minimal()
+
+out.df %>% dplyr::select(iteration,slcma.x2,dme.slcma.x2) %>%
+  pivot_longer(!iteration, values_to = "Estimate", names_to = "Method") %>%
+  ggplot(aes(y = Estimate, fill = Method)) +
+  geom_hline(yintercept = 0, colour = "red") +
+  #geom_hline(yintercept = 0) +
+  scale_fill_discrete(labels = c("DME SLCMA", "SLCMA")) +
+  geom_boxplot() +
+  labs(title = "X2 estimates over 1000 iterations") +
+  theme_minimal()
+
+out.df %>% dplyr::select(iteration,slcma.xA,dme.slcma.xA) %>%
+  pivot_longer(!iteration, values_to = "Estimate", names_to = "Method") %>%
+  ggplot(aes(y = Estimate, fill = Method)) +
+  geom_hline(yintercept = 0, colour = "red") +
+  #geom_hline(yintercept = 0) +
+  scale_fill_discrete(labels = c("DME SLCMA", "SLCMA")) +
+  geom_boxplot() +
+  labs(title = "A estimates over 1000 iterations") +
+  theme_minimal()
+
+s1.tb1 %>% ggplot(aes(y=n,x=dme.selection,fill=agree)) +
+  geom_bar(position = "stack", stat = "identity") +
+  labs(title = "DME SLCMA selections across 1000 iterations") +
+  guides(fill=guide_legend(title="SLCMA selection")) +
+  xlab("DME SLCMA selection") +
+  theme_minimal() 
+```
+
+### Scenario B
+```{r}
+dag2 |> ggplot(aes(x = x, y = y, xend = xend, yend = yend)) +
+  geom_dag_point() +
+  geom_dag_edges() +
+  geom_dag_text(col = "white") +
+  theme_dag()
+```
+
+```{r, echo=TRUE}
+set.seed(2512)
+
+# set generating normal distribution standard deviation
+s = 0.01
+
+# out.df
+out.df2 = data.frame(iter = integer(),
+                    s.te1 = numeric(),
+                    s.te2 = numeric(),
+                    s.teA = numeric(),
+                    s.s1 = numeric(),
+                    s.s2 = numeric(),
+                    s.sA = numeric(),
+                    dme.te1 = numeric(),
+                    dme.te2 = numeric(),
+                    dme.teA = numeric(),
+                    dme.ts1 = numeric(),
+                    dme.ts2 = numeric(),
+                    dme.tsA = numeric()
+                    )
+
+for(i in 1:1000){
+  # simulate variables
+  X1 = rnorm(100, sd = s)
+  U = rnorm(100, sd = s)
+  C1 = rnorm(100, sd = s) + 0.1*X1 + 0.5*U
+  X2 = rnorm(100, sd = s) + 0.1*X1 + 0.5*C1
+  Y = rnorm(100, sd = s) + 0.5*U + 0.1*X2
+  data = data.frame(X1,X2,C1,Y)
+
+  out3 = DME_SLCMA(data)
+  out4 = SLCMA(data)
+  
+  if(i %% 25 == 0){
+    print(i)
+    print(Sys.time())
+  }
+  
+  out.df2 = rbind(out.df2, c(i, out4, out3))
+}
+
+colnames(out.df2) = c("iteration", "slcma.x1", "slcma.x2", "slcma.xA", "slcma.sx1", "slcma.sx2", "slcma.sxA",
+                    "dme.slcma.x1", "dme.slcma.x2", "dme.slcma.xA", "dme.slcma.tsx1", "dme.slcma.tsx2", "dme.slcma.tsxA")
+out.df2
+
+substrRight <- function(x, n){
+  substr(x, nchar(x)-n+1, nchar(x))
+}
+
+
+out.df2$slcma.selection = substrRight(colnames(out.df2[,5:7])[max.col(out.df2[,5:7],ties.method="first")], 2)
+out.df2$dme.selection = substrRight(colnames(out.df2[,11:13])[max.col(out.df2[,11:13],ties.method="first")], 2)
+out.df2$agree = out.df2$slcma.selection == out.df2$dme.selection
+
+# want to keep the effect columns of the DME SLCMA selection
+indx = matrix(rep(rep(0,nrow(out.df2)), 4), nrow = nrow(out.df2))
+for(i in 1:nrow(out.df2)){
+  indx[i,] <- which(grepl(out.df2$dme.selection[i], colnames(out.df2)))
+}
+
+t.mat = matrix(rep(rep(0,nrow(out.df2)),4), nrow = nrow(out.df2))
+
+for(i in 1:nrow(t.mat)){
+  t.mat[i,1:4] = unlist(c(unname(out.df2[i,indx[i,]])))
+}
+
+plotting.df2 = data.frame(t.mat)
+plotting.df2$iteration = out.df2$iteration
+plotting.df2$dme.selection = out.df2$dme.selection
+plotting.df2$slcma.selection = out.df2$slcma.selection
+plotting.df2$agree = out.df2$agree
+colnames(plotting.df2)[1:4] = c("slcma.es", "slcma.ses", "dme.es", "dme.ts")
+# tables of agreements
+s2.tb1 = plotting.df2 %>% dplyr::group_by(agree,dme.selection) %>% dplyr::count()
+s2.tb2 = plotting.df2 %>% dplyr::group_by(agree,dme.selection,slcma.selection) %>% dplyr::count()
+
+# Get number of DME selections
+s2.x1.title = s2.tb1[1,3] + s2.tb1[4,3]
+s2.x2.title = s2.tb1[2,3] + s2.tb1[5,3]
+s2.xA.title = s2.tb1[3,3] + s2.tb1[6,3]
+
+# split into plots based on dme.selection
+plotting.df2 %>% dplyr::filter(dme.selection == "x1") %>%
+  dplyr::select(c(5,1,3)) %>%
+  tidyr::pivot_longer(!iteration, names_to = "Method", values_to = "Estimate") %>%
+  ggplot(aes(y=Estimate,fill=Method)) +
+  scale_fill_discrete(labels = c("DME SLCMA", "SLCMA")) +
+  geom_hline(yintercept = 0) +
+  geom_boxplot() + 
+  labs(title = paste0("Number of iterations DME SLCMA selected X1: ", s2.x1.title)) +
+  theme_minimal()
+
+plotting.df2 %>% dplyr::filter(dme.selection == "x2") %>%
+  dplyr::select(c(5,1,3)) %>%
+  tidyr::pivot_longer(!iteration, names_to = "Method", values_to = "Estimate") %>%
+  ggplot(aes(y=Estimate,fill=Method)) +
+  scale_fill_discrete(labels = c("DME SLCMA", "SLCMA")) +
+  geom_hline(yintercept = 0) +
+  geom_boxplot() + 
+  labs(title = paste0("Number of iterations DME SLCMA selected X2: ", s2.x2.title)) +
+  theme_minimal()
+
+plotting.df2 %>% dplyr::filter(dme.selection == "xA") %>%
+  dplyr::select(c(5,1,3)) %>%
+  tidyr::pivot_longer(!iteration, names_to = "Method", values_to = "Estimate") %>%
+  ggplot(aes(y=Estimate,fill=Method)) +
+  scale_fill_discrete(labels = c("DME SLCMA", "SLCMA")) +
+  geom_hline(yintercept = 0) +
+  #geom_hline(yintercept = 0.0625, colour = "red") +
+  geom_boxplot() + 
+  labs(title = paste0("Number of iterations DME SLCMA selected A: ", s2.xA.title)) +
+  theme_minimal()
+# truth: X2 beta = 0.1
+# biased X2 beta = 0.1 + 0.5*0.5*0.5
+#                   = 0.225
+
+#plotting.df2 %>% dplyr::group_by(agree,dme.selection) %>% dplyr::count()
+#plotting.df2 %>% dplyr::group_by(agree,dme.selection,slcma.selection) %>% dplyr::count()
+
+write.csv(out.df2, file = "collider.scen2.out.df.csv")
+
+## separate plot - X1, X2, A estimates over all iterations
+out.df2 %>% dplyr::select(iteration,slcma.x1,dme.slcma.x1) %>%
+  pivot_longer(!iteration, values_to = "Estimate", names_to = "Method") %>%
+  ggplot(aes(y = Estimate, fill = Method)) +
+  geom_hline(yintercept = 0, colour = "red") +
+  #geom_hline(yintercept = 0) +
+  scale_fill_discrete(labels = c("DME SLCMA", "SLCMA")) +
+  geom_boxplot() +
+  labs(title = "X1 estimates over 1000 iterations") +
+  theme_minimal()
+
+out.df2 %>% dplyr::select(iteration,slcma.x2,dme.slcma.x2) %>%
+  pivot_longer(!iteration, values_to = "Estimate", names_to = "Method") %>%
+  ggplot(aes(y = Estimate, fill = Method)) +
+  geom_hline(yintercept = 0.1, colour = "red") +
+  geom_hline(yintercept = 0) +
+  scale_fill_discrete(labels = c("DME SLCMA", "SLCMA")) +
+  geom_boxplot() +
+  labs(title = "X2 estimates over 1000 iterations") +
+  theme_minimal()
+
+out.df2 %>% dplyr::select(iteration,slcma.xA,dme.slcma.xA) %>%
+  pivot_longer(!iteration, values_to = "Estimate", names_to = "Method") %>%
+  ggplot(aes(y = Estimate, fill = Method)) +
+  geom_hline(yintercept = 0.05, colour = "red") +
+  geom_hline(yintercept = 0) +
+  scale_fill_discrete(labels = c("DME SLCMA", "SLCMA")) +
+  geom_boxplot() +
+  labs(title = "A estimates over 1000 iterations") +
+  theme_minimal()
+
+s2.tb1
+s2.tb2
+
+write.csv(s2.tb1, file="scen2.af.csv")
+write.csv(s2.tb2, file="scen2.afh.csv")
+write.csv(s1.tb1, file="scen1.af.csv")
+write.csv(s1.tb2, file="scen1.afh.csv")
+
+s2.tb1 %>% ggplot(aes(y=n,x=dme.selection,fill=agree)) +
+  geom_bar(position = "stack", stat = "identity") +
+  labs(title = "DME SLCMA selections across 1000 iterations") +
+  guides(fill=guide_legend(title="SLCMA selection")) +
+  xlab("DME SLCMA selection") +
+  theme_minimal() 
+```
+
+```{r echo=FALSE}
+# also want a table of selections
+s2.tb2 %>% dplyr::arrange(dme.selection, slcma.selection)
+
+# also a histogram of selections
+# split in colour by agreement?
+```

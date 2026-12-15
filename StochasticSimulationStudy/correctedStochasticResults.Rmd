@@ -1,0 +1,346 @@
+---
+title: "Observed baseline"
+output:
+  pdf_document: default
+  html_document:
+    df_print: paged
+---
+
+```{r setup, include=FALSE}
+library(ggplot2)
+library(tidyr)
+library(dplyr)
+library(purrr)
+library(boot)
+```
+
+```{r echo=FALSE}
+baseline3.results = readRDS("~/Documents/PhD/SLCMAwork/SimulationStudy/SimStudyQ2/FullSimulation/baselineCorrectionsFullRun.rds")
+baseline3.df = baseline3.results$baseline$out.df
+for(i in 1:19){
+  baseline3.df = rbind(baseline3.df, baseline3.results[[i + 1]]$out.df)
+}
+
+baseline3.df = baseline3.df %>%
+  mutate(combo = c(rep(1, 1000), rep(2, 1000), rep(3, 1000), rep(4, 1000), rep(5, 1000), rep(6,1000), rep(7,1000), rep(8,1000), rep(9,1000),
+                   rep(10, 1000), rep(11, 1000), rep(12, 1000), rep(13, 1000), rep(14, 1000), rep(15, 1000), rep(16, 1000), rep(17,1000),
+                   rep(18,1000), rep(19,1000), rep(20,1000)),
+         baseline = c(rep(1,20000))) 
+
+# labels for each combo
+b3.combo.labels = c(`1` = names(baseline3.results)[1], `2` = names(baseline3.results)[2], `3` = names(baseline3.results)[3],
+                    `4` = names(baseline3.results)[4], `5` = names(baseline3.results)[5], `6` = names(baseline3.results)[6],
+                    `7` = names(baseline3.results)[7], `8` = names(baseline3.results)[8], `9` = names(baseline3.results)[9],
+                    `10` = names(baseline3.results)[10], `11` = names(baseline3.results)[11], `12` = names(baseline3.results)[12],
+                    `13` = names(baseline3.results)[13], `14` = names(baseline3.results)[14], `15` = names(baseline3.results)[15],
+                    `16` = names(baseline3.results)[16], `17` = names(baseline3.results)[17], `18` = names(baseline3.results)[18],
+                    `19` = names(baseline3.results)[19], `20` = names(baseline3.results)[20]
+)
+
+rb3 = baseline3.df %>% group_by(combo, agree) %>%
+  filter(agree == "yes") %>%
+  count() %>%
+  mutate(percent.agreement = n/10)
+
+# this is the bootstrapp
+b3.combo.bound.df = read.csv("~/Documents/PhD/SLCMAwork/SimulationStudy/SimStudyQ2/FullSimulation/corrections.bound.df.csv")
+
+## updated presentation names
+b3.combo.labels = c(`1` = "Baseline", `2` = "CtX correlation greater", `3` = "XtC correlation greater",
+                    `4` = "Increasing", `5` = "Decreasing", `6` = "X1 direct effect",
+                    `7` = "X3 direct effect", `8` = "All X direct effects", `9` = "No X direct effects",
+                    `10` = "C1 direct effect", `11` = "C3 direct effect", `12` = "All C direct effects",
+                    `13` = "C2 direct effect size: 0.05", `14` = "C2 direct effect size: 0.10",
+                    `15` = "C2 direct effect size: 0.50", `16` = "Gamma of 1", `17` = "Gamma of 25",
+                    `18` = "Sample size of 100", `19` = "Sample size of 1000", `20` = "R squared of 0.01"
+                                )
+```
+
+
+```{r functions, include=FALSE}
+per_ebar_plot = function(baseline.df, combo.labels, b.names, action.array, rb, percent.labels, bound.df, plot.title = "Title"){
+ 
+  join.df = data.frame(combo = action.array,
+                     plotx = c(1:length(action.array)))
+
+  p1 = baseline.df %>% 
+    filter(combo %in% action.array) %>%
+    group_by(combo, agree) %>%
+    count() %>%
+    filter(agree != "no") %>%
+    left_join(bound.df, by = join_by(combo)) %>%
+    left_join(join.df, by = join_by(combo)) %>%
+    ggplot(aes(x = plotx, y = 100-(n/10))) +
+    geom_bar(stat = "identity", fill = "#F8766D") + #00BFC4
+    geom_errorbar(aes(ymin = 100-100*ub, ymax = 100-100*lb), position = "identity") + # could use a second df with no's filtered out
+    theme_minimal() +
+    scale_x_continuous(breaks = c(1:length(action.array)), labels = b.names[action.array]) +
+    scale_y_continuous(breaks = c(0,25,50,75,100), limits = c(0,100)) +
+    theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = .5)) +
+    ylab("Percentage disagreement") +
+    xlab("") +
+    labs(title = plot.title)
+  
+  return(p1)
+   
+}
+
+
+two_box_plots = function(baseline.df, combo.labels, b.names, action.array, rb, percent.labels, bound.df, label_df, plot.title="none"){
+  
+  join.df = data.frame(combo = action.array,
+                     plotx = c(1:length(action.array)))
+ 
+  b.df.dm.sels = baseline.df %>% mutate(dm.x1.sel.sqrd = as.numeric(baseline.df[,15])**2,
+                        dm.x2.sel.sqrd = as.numeric(baseline.df[,16])**2,
+                        dm.x3.sel.sqrd = as.numeric(baseline.df[,17])**2,
+                        dm.A.sel.sqrd = as.numeric(baseline.df[,18])**2)
+  b.df.dm.sels = b.df.dm.sels %>%  mutate(dm.col.sel = max.col(b.df.dm.sels[,30:33]) + 22,
+                            reg.col.dm.sel = max.col(b.df.dm.sels[,30:33]) + 18)
+   
+  
+  
+  tb.dm.sels = b.df.dm.sels %>% 
+    filter(combo %in% action.array)
+  
+  dm.estimate = c()
+  reg.estimate = c()
+  for(i in 1:length(tb.dm.sels[,1])){
+    dm.estimate[i] = as.numeric(tb.dm.sels[,as.numeric(tb.dm.sels$dm.col.sel[i])][i])
+    reg.estimate[i] = as.numeric(tb.dm.sels[,as.numeric(tb.dm.sels$reg.col.dm.sel[i])][i])
+  }
+  
+  p3 = b.df.dm.sels %>% 
+    filter(combo %in% action.array) %>%
+    mutate(estimate.diff = dm.estimate - reg.estimate) %>%
+    left_join(join.df, by = join_by(combo)) %>%
+    mutate(baseline = ifelse(combo == 1, "baseline", "not")) %>%
+    ggplot(aes(x = plotx, group = combo, y = estimate.diff)) +
+    geom_boxplot() +
+    geom_hline(yintercept = 0, colour = "red") +
+    theme_minimal() +
+    ylab("Estimate difference in DME selection") +
+    xlab("") +
+    labs(title = plot.title) +
+    scale_x_continuous(breaks = c(1:length(action.array)), labels = b.names[action.array]) +
+    theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = .5))
+  
+  b.df2 = b.df.dm.sels %>%
+    filter(combo %in% action.array) %>% 
+    group_by(combo, dm.choice) %>% count() %>%
+    mutate(baseline = ifelse(combo == 1, "baseline", "not")) %>%
+    left_join(join.df, by = join_by(combo))
+  
+  p4 = b.df.dm.sels %>% 
+    filter(combo %in% action.array) %>%
+    mutate(estimate.diff = dm.estimate - reg.estimate) %>%
+    left_join(join.df, by = join_by(combo)) %>%
+    ggplot(aes()) +
+    geom_col(data = b.df2, aes(x = dm.choice, y = (n/1000), alpha = (n/1000), fill = "#00BFC4"), show.legend = FALSE) +
+    geom_hline(yintercept = 1, colour = "red") +
+    geom_boxplot(aes(x = dm.choice, y = estimate.diff + 1, group = dm.choice)) +
+    theme_minimal() +
+    ylab("Difference in estimate: DM - Reg") +
+    xlab("DM SLCMA selection") +
+    #scale_x_continuous(breaks = c(1:length(action.array)), labels = b.names[action.array]) +
+    scale_y_continuous(labels = function(y) y - 1, 
+                       sec.axis = sec_axis(~ ., name = "DM SLCMA hypothesis selection proportion")) +
+    scale_alpha_continuous(limits = c(0,1)) +
+    theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = .5)) +
+    facet_wrap(facets = vars(plotx), labeller = as_labeller(label_df))
+  
+  # changed this to just show box plots
+  return(list(p3))
+}
+
+```
+
+
+## Correlation structures
+```{r echo=FALSE}
+# save for figures script
+#write.csv(b3.combo.labels, "b3.combo.labels.csv", row.names = F)
+#write.csv(baseline3.df, "baseline3.df.csv", row.names = F)
+#write.csv(rb3, "rb3.csv", row.names = F)
+#write.csv(b3.combo.bound.df, "b3.combo.bound.df.csv", row.names = F)
+
+# plot correlation structures here!
+cor.struc.xnames = unname(b3.combo.labels)
+cor.struc.xnames[1] = "Observed"
+
+# per_ebar_plot(baseline3.df, b3.combo.labels, cor.struc.xnames, c(1, 3, 2, 4, 5), rb3, 0, b3.combo.bound.df, "Correlation structures")
+
+# regular SLCMA sees indirect effect from X1, direct and indirect effect from X2 and confounded effect from X3
+# DME SLCMA sees indirect effect from X1, direct and indirect effect from X2 and no effect from X3
+
+# As XtC correlation structure increases X1-C1-C2 correlation (+ X1-X2-C2???) there is a reasonable effect size from X1, which when regular SLCMA also sees a confounded X3 causes Accumulation selections whilst DME SLCMA selects X2
+```
+
+```{r echo=FALSE}
+cs.labels = c(
+  `1` = "Observed",
+  `2` = "X to C greater",
+  `3` = "C to X greater",
+  `4` = "Increasing",
+  `5` = "Decreasing"
+)
+
+p.cs.b3 = two_box_plots(baseline3.df, b3.combo.labels, cor.struc.xnames, c(1, 3, 2, 4, 5), rb3, b3.percent.labels, b3.combo.bound.df, cs.labels, "Correlation structures")
+
+p.cs.b3[[1]]
+```
+
+## X direct effects
+```{r echo=FALSE}
+#names(baseline3.results)
+xde.xnames = unname(b3.combo.labels)
+xde.xnames[1] = "X2 direct effect"
+
+# per_ebar_plot(baseline3.df, b3.combo.labels, xde.xnames, c(6, 1, 7, 8, 9), rb3, b3.percent.labels, b3.combo.bound.df, "Exposure direct effects")
+```
+
+```{r echo=FALSE}
+xde.labels = c(
+  `1` = "X1 direct effect",
+  `2` = "X2 direct effect",
+  `3` = "X3 direct effect",
+  `4` = "All X direct effects",
+  `5` = "No X direct effects"
+)
+
+p.xde.b3 = two_box_plots(baseline3.df, b3.combo.labels, xde.xnames, c(6, 1, 7, 8, 9), rb3, b3.percent.labels, b3.combo.bound.df, xde.labels, "Exposure direct effects")
+
+p.xde.b3[[1]]
+```
+
+```{r echo=FALSE}
+#p.xde.b3[[2]]
+```
+
+
+## C direct effects
+```{r echo=FALSE}
+cde.xnames = unname(b3.combo.labels)
+cde.xnames[1] = "C2 direct effect"
+
+# per_ebar_plot(baseline3.df, b3.combo.labels, cde.xnames, c(10, 1, 11, 12, 13), rb3, b3.percent.labels, b3.combo.bound.df, "Covariate direct effects")
+```
+
+```{r echo=FALSE}
+cde.labels = c(
+  `1` = "C1 direct effect",
+  `2` = "C2 direct effect",
+  `3` = "C3 direct effect",
+  `4` = "All C direct effects"
+)
+
+p.cde.b3 = two_box_plots(baseline3.df, b3.combo.labels, cde.xnames, c(10, 1, 11, 12), rb3, b3.percent.labels, b3.combo.bound.df, cde.labels, "Covariate direct effects")
+
+p.cde.b3[[1]]
+```
+
+```{r echo=FALSE}
+#p.cde.b3[[2]]
+```
+
+## C direct effect size
+```{r echo=FALSE}
+cdes.xnames = unname(b3.combo.labels)
+cdes.xnames[1] = "C2 direct effect size: 0.2"
+
+# per_ebar_plot(baseline3.df, b3.combo.labels, cdes.xnames, c(13, 14, 1, 15), rb3, b3.percent.labels, b3.combo.bound.df, "Covariate direct effect size")
+```
+
+```{r echo=FALSE}
+cdes.labels = c(
+  `1` = "C2 direct effect: 0.05",
+  `2` = "C2 direct effect: 0.10",
+  `3` = "C2 direct effect: 0.20",
+  `4` = "C2 direct effect: 0.50"
+)
+
+p.cdes.b3 = two_box_plots(baseline3.df, b3.combo.labels, cdes.xnames, c(13, 14, 1, 15), rb3, b3.percent.labels, b3.combo.bound.df, cdes.labels, "Covariate direct effect size")
+
+p.cdes.b3[[1]]
+```
+
+```{r echo=FALSE}
+#p.cdes.b3[[2]]
+```
+
+## Gamma
+```{r echo=FALSE}
+## update combo labels
+b3.combo.labels[c(16,17)] = c("Observed\n correlation\n strength", "Extreme\n correlation\n strength")
+g.xnames = unname(b3.combo.labels)
+g.xnames[1] = "Twice observed\n correlation\n strength"
+
+# per_ebar_plot(baseline3.df, b3.combo.labels, g.xnames, c(16, 1, 17), rb3, b3.percent.labels, b3.combo.bound.df, "Correlation strength")
+```
+
+```{r echo=FALSE}
+g.labels = c(
+  `1` = "Gamma of 1",
+  `2` = "Gamma of 2",
+  `3` = "Gamma of 25"
+)
+
+p.g.b3 = two_box_plots(baseline3.df, b3.combo.labels, g.xnames, c(16, 1, 17), rb3, b3.percent.labels, b3.combo.bound.df, g.labels, "Correlation strength")
+
+p.g.b3[[1]]
+```
+
+```{r echo=FALSE}
+#p.g.b3[[2]]
+```
+
+## Sample size
+```{r echo=FALSE}
+ss.xnames = unname(b3.combo.labels)
+ss.xnames[1] = "Sample size of 500"
+
+# per_ebar_plot(baseline3.df, b3.combo.labels, ss.xnames, c(18, 1, 19), rb3, b3.percent.labels, b3.combo.bound.df, "Sample size")
+```
+
+```{r echo=FALSE}
+ss.labels = c(
+  `1` = "Sample size of 100",
+  `2` = "Sample size of 500",
+  `3` = "Sample size of 1000"
+)
+
+p.ss.b3 = two_box_plots(baseline3.df, b3.combo.labels, ss.xnames, c(18, 1, 19), rb3, b3.percent.labels, b3.combo.bound.df, ss.labels, "Sample size")
+
+p.ss.b3[[1]]
+```
+
+```{r echo=FALSE}
+#p.ss.b3[[2]]
+```
+
+## Noise - Rsquared
+```{r echo=FALSE}
+rs.xnames = unname(b3.combo.labels)
+rs.xnames[1] = "R squared of 0.1"
+
+# per_ebar_plot(baseline3.df, b3.combo.labels, rs.xnames, c(1, 20), rb3, b3.percent.labels, b3.combo.bound.df, "Noise")
+```
+
+```{r echo=FALSE}
+rs.labels = c(
+  `1` = "R squared of 0.1",
+  `2` = "R squared of 0.01"
+)
+
+p.rs.b3 = two_box_plots(baseline3.df, b3.combo.labels, rs.xnames, c(1, 20), rb3, b3.percent.labels, b3.combo.bound.df, rs.labels, "Noise")
+
+p.rs.b3[[1]]
+```
+
+```{r echo=FALSE}
+#p.rs.b3[[2]]
+```
+
+
+
+

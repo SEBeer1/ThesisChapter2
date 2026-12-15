@@ -1,0 +1,635 @@
+---
+title: "Regular vs direct and mediated effects SLCMA simulation study summary"
+author: "Solomon Beer, University of Galway"
+date: "2024-19-06"
+output:
+  html_document: default
+  pdf_document: default
+---
+
+```{r include=FALSE}
+library(dplyr)
+library(purrr)
+library(knitr)
+library(ggplot2)
+```
+
+## Overview of process
+- Covariance matrix of real data informed construction of 5 covariance matrices used to simulate data
+- Exposure and covariate data simulated from covariance matrices
+- Outcome variable calculated deterministically for each scenario
+- Regular SLCMA and direct and mediated effects SLCMA applied to simulated data, selection of each method recorded with standardised effect estimates
+- Regular SLCMA and direct and mediated effects SLCMA applied to real DCHS data
+
+## 5 Covariance matrices
+
+### Observed(ish)
+- Observed covariance matrix from DCHS data with some adjustments
+- Correlation matrix elements adjusted before returning to covariance matrix
+  - $(x_3, c_3) = \frac{(x_1,c_1)+(x_2,c_2)}{2}$
+  - $(c_2, x_3) = (c_1, x_2)$
+- First adjustment made due to opposite sign of what would be expected
+- Second adjustment made due to very small magnitude of correlation
+- Flipping exposure-covariate correlations as a way to turn covariate encoding to be greater for greater adversity
+
+**Initial correlation structure:**
+```{r echo=FALSE}
+orig.cov = read.csv("~/Documents/PhD/SLCMAwork/SimulationStudy/SimStudyQ2/real.cov.matrix.csv", row.names = 1)
+kable(cov2cor(as.matrix(orig.cov)[1:6,1:6]))
+```
+
+**Adjusted correlation structure:**
+```{r echo=FALSE}
+adj.cov = read.csv("~/Documents/PhD/SLCMAwork/SimulationStudy/SimStudyQ2/adj.obs.cov.matrix.csv", row.names = 1)
+
+adj.cov[1,2] = -1*adj.cov[1,2]; adj.cov[2,1] = -1*adj.cov[2,1]
+adj.cov[1,4] = -1*adj.cov[1,4]; adj.cov[4,1] = -1*adj.cov[4,1]
+adj.cov[1,6] = -1*adj.cov[1,6]; adj.cov[6,1] = -1*adj.cov[6,1]
+
+adj.cov[3,2] = -1*adj.cov[3,2]; adj.cov[2,3] = -1*adj.cov[2,3]
+adj.cov[3,4] = -1*adj.cov[3,4]; adj.cov[4,3] = -1*adj.cov[4,3]
+adj.cov[3,6] = -1*adj.cov[3,6]; adj.cov[6,3] = -1*adj.cov[6,3]
+
+adj.cov[5,2] = -1*adj.cov[5,2]; adj.cov[2,5] = -1*adj.cov[2,5]
+adj.cov[5,4] = -1*adj.cov[5,4]; adj.cov[4,5] = -1*adj.cov[4,5]
+adj.cov[5,6] = -1*adj.cov[5,6]; adj.cov[6,5] = -1*adj.cov[6,5]
+
+pos.adj.cov = adj.cov
+#write.csv(pos.adj.cov, file = "pos.adj.cov.matrix.csv", row.names = T)
+
+kable(cov2cor(as.matrix(adj.cov)))
+```
+
+**Final observed(ish) covariance structure:**
+```{r echo=FALSE}
+kable(as.matrix(adj.cov))
+```
+
+### Exposure to covariate effects greater than covariate to exposure effects
+- Within group correlations are kept at the same values as in the observed case
+- Each point of distance between variables reduced correlation by 0.05
+- $X_i$ to $C_i$ correlation starting at 0.25
+- $C_i$ to $X_{i+1}$ correlation starting at 0.15
+```{r echo=FALSE}
+real.cor = cov2cor(as.matrix(pos.adj.cov))
+
+sds = c()
+for(i in 1:6){
+  sds[i] = sqrt(adj.cov[i,i])
+}
+
+null.cor = real.cor
+null.cor[2,1] = 0; null.cor[1,2] = 0
+null.cor[4,1] = 0; null.cor[1,4] = 0
+null.cor[6,1] = 0; null.cor[1,6] = 0
+null.cor[2,3] = 0; null.cor[3,2] = 0
+null.cor[2,5] = 0; null.cor[5,2] = 0
+null.cor[4,3] = 0; null.cor[3,4] = 0
+null.cor[6,3] = 0; null.cor[3,6] = 0
+null.cor[4,5] = 0; null.cor[5,4] = 0
+null.cor[6,5] = 0; null.cor[5,6] = 0
+```
+
+```{r}
+XgC.cor = null.cor
+XgC.cor[2,1] = 0.25; XgC.cor[1,2] = 0.25
+XgC.cor[4,1] = 0.2; XgC.cor[1,4] = 0.2
+XgC.cor[6,1] = 0.15; XgC.cor[1,6] = 0.15
+XgC.cor[2,3] = 0.15; XgC.cor[3,2] = 0.15
+XgC.cor[2,5] = 0.1; XgC.cor[5,2] = 0.1
+XgC.cor[4,3] = 0.25; XgC.cor[3,4] = 0.25
+XgC.cor[6,3] = 0.2; XgC.cor[3,6] = 0.2
+XgC.cor[4,5] = 0.15; XgC.cor[5,4] = 0.15
+XgC.cor[6,5] = 0.25; XgC.cor[5,6] = 0.25
+XgC.cor = round(XgC.cor, 3)
+kable(XgC.cor)
+```
+
+**Final covariance matrix:**
+```{r echo=FALSE}
+XgC.cov = XgC.cor
+for(i in 1:6){
+  for(j in 1:6){
+    XgC.cov[i,j] = XgC.cov[i,j]*sds[i]*sds[j]
+  }
+}
+kable(round(XgC.cov, 3))
+```
+
+### Covariate to exposure effects greater than exposure to covariate effects
+- $X_i$ to $C_i$ correlation starting at 0.15
+- $C_i$ to $X_{i+1}$ correlation starting at 0.25
+```{r echo=TRUE}
+CgX.cor = null.cor
+CgX.cor[2,1] = 0.15; CgX.cor[1,2] = 0.15
+CgX.cor[4,1] = 0.1; CgX.cor[1,4] = 0.1
+CgX.cor[6,1] = 0.05; CgX.cor[1,6] = 0.05
+CgX.cor[2,3] = 0.25; CgX.cor[3,2] = 0.25
+CgX.cor[2,5] = 0.2; CgX.cor[5,2] = 0.2
+CgX.cor[4,3] = 0.15; CgX.cor[3,4] = 0.15
+CgX.cor[6,3] = 0.1; CgX.cor[3,6] = 0.1
+CgX.cor[4,5] = 0.25; CgX.cor[5,4] = 0.25
+CgX.cor[6,5] = 0.15; CgX.cor[5,6] = 0.15
+CgX.cor = round(CgX.cor, 3)
+kable(CgX.cor)
+```
+
+**Final covariance matrix:**
+```{r echo=FALSE}
+CgX.cov = CgX.cor
+for(i in 1:6){
+  for(j in 1:6){
+    CgX.cov[i,j] = CgX.cov[i,j]*sds[i]*sds[j]
+  }
+}
+kable(round(CgX.cov, 3))
+```
+
+### Increasing over time
+- Starts at 0.05, increases by 0.05 over time
+- $X_1$ to $C_2$ and $X_1$ to $C_3$ stay at 0.05 due to *increasing* 0.05 equal to Toeplitz-esque change of -0.05
+```{r echo=TRUE}
+Inc.cor = null.cor
+Inc.cor[2,1] = 0.05; Inc.cor[1,2] = 0.05
+Inc.cor[4,1] = 0.05; Inc.cor[1,4] = 0.05
+Inc.cor[6,1] = 0.05; Inc.cor[1,6] = 0.05
+Inc.cor[2,3] = 0.1; Inc.cor[3,2] = 0.1
+Inc.cor[2,5] = 0.075; Inc.cor[5,2] = 0.075
+Inc.cor[4,3] = 0.15; Inc.cor[3,4] = 0.15
+Inc.cor[6,3] = 0.1; Inc.cor[3,6] = 0.1
+Inc.cor[4,5] = 0.2; Inc.cor[5,4] = 0.2
+Inc.cor[6,5] = 0.25; Inc.cor[5,6] = 0.25
+Inc.cor = round(Inc.cor, 3)
+kable(Inc.cor)
+```
+
+**Final covariance matrix:**
+```{r echo=FALSE}
+Inc.cov = Inc.cor
+for(i in 1:6){
+  for(j in 1:6){
+    Inc.cov[i,j] = Inc.cov[i,j]*sds[i]*sds[j]
+  }
+}
+kable(round(Inc.cov, 4))
+```
+
+### Decreasing over time
+- Starts at 0.25 decreasing by 0.05 over time
+- $(x2,c3)$ = 0.075 because 0.1 seemed too high, 0.05 too low - maybe should be 0.05 for consistency
+```{r echo=FALSE}
+Dec.cor = null.cor
+Dec.cor[2,1] = 0.25; Dec.cor[1,2] = 0.25
+Dec.cor[4,1] = 0.15; Dec.cor[1,4] = 0.15
+Dec.cor[6,1] = 0.05; Dec.cor[1,6] = 0.05
+Dec.cor[2,3] = 0.2; Dec.cor[3,2] = 0.2
+Dec.cor[2,5] = 0.1; Dec.cor[5,2] = 0.1
+Dec.cor[4,3] = 0.15; Dec.cor[3,4] = 0.15
+Dec.cor[6,3] = 0.075; Dec.cor[3,6] = 0.075
+Dec.cor[4,5] = 0.1; Dec.cor[5,4] = 0.1
+Dec.cor[6,5] = 0.05; Dec.cor[5,6] = 0.05
+Dec.cor = round(Dec.cor, 3)
+kable(Dec.cor)
+```
+
+**Final covariance matrix:**
+```{r echo=FALSE}
+Dec.cov = Dec.cor
+for(i in 1:6){
+  for(j in 1:6){
+    Dec.cov[i,j] = Dec.cov[i,j]*sds[i]*sds[j]
+  }
+}
+kable(round(Dec.cov, 4))
+```
+
+## 4 levels of exposure-covariate correlations
+- gamma parameter used to control between exposure and covariate covariance without adjusting within covariate or within exposure covariance
+  - 0 - no exposure-covariate correlation
+  - 1 - observed exposure-covariate correlation
+  - 2 - double observed exposure-covariate correlation (for our levels of correlation)
+  - 25 - extreme exposure-covariate correlation
+  
+## 5 exposure direct effects
+- All non-null kept at a total direct effect size of 0.1
+  - X1, X2, X3
+  - Accumulation (each X has 0.1/3)
+  - Null (All 0)
+  
+## 5 covariate direct effects 
+- C1, C2, C3
+- Accumulation
+- Null
+
+## 4 covariate total direct effect sizes
+- 0.05 - half exposure direct effect
+- 0.1 - equal to exposure direct effect
+- 0.2 - double exposure direct effect
+- 0.5 - considerably larger than exposure direct effect
+
+**Totals 1875 combinations**
+
+## Outcome simulation
+- Deterministic - no noise
+- x.hypo[1] -> X1 direct effect, similar for X2, X3
+- x.hypo[4] -> Accumulation direct effect
+- x.hypo[5] -> No direct effect
+- Same for c.hypo
+```{r echo=TRUE}
+simulate_outcome = function(xcdata, x.hypo = c(0,0,0,0,1), x.es, c.hypo = c(0,0,0,0,1), c.es = 0.1){
+  
+  beta_x1 = x.hypo[1]*x.es + x.hypo[4]*x.es*(1/3)
+  beta_x2 = x.hypo[2]*x.es + x.hypo[4]*x.es*(1/3)
+  beta_x3 = x.hypo[3]*x.es + x.hypo[4]*x.es*(1/3)
+  
+  beta_c1 = c.hypo[1]*c.es + c.hypo[4]*c.es*(1/3)
+  beta_c2 = c.hypo[2]*c.es + c.hypo[4]*c.es*(1/3)
+  beta_c3 = c.hypo[3]*c.es + c.hypo[4]*c.es*(1/3)
+  
+  xcdata$y = beta_x1*xcdata$x1 + beta_x2*xcdata$x2 + beta_x3*xcdata$x3 + beta_c1*xcdata$c1 + beta_c2*xcdata$c2 + beta_c3*xcdata$c3
+  
+  return(xcdata)
+}
+```
+
+## SLCMAs applied
+
+### Regular SLCMA
+```{r echo=TRUE}
+reg_SLCMA = function(slcma_df){
+  
+  e1 <- lm(y~x1, data=slcma_df)$coef[2]
+  e2 <- lm(y~x2, data=slcma_df)$coef[2]
+  e3 <- lm(y~x3, data=slcma_df)$coef[2]
+  eA <- lm(y~I(x1+x2+x3), data=slcma_df)$coef[2]
+  
+  s1 <- e1 * sd(slcma_df$x1)
+  s2 <- e2 * sd(slcma_df$x2)
+  s3 <- e3 * sd(slcma_df$x3)
+  sA <- eA * sd(slcma_df$x1+slcma_df$x2+slcma_df$x3)
+  
+  return(list(effects = c(e1, e2, e3, eA), standardised = c(s1, s2, s3, sA)))
+}
+```
+
+### Direct and mediated effects SLCMA
+```{r echo=TRUE}
+dm_SLCMA = function(slcma_df){
+  
+  slcma_df$r1 <- lm(c1~x1, data=slcma_df)$resid
+  slcma_df$r2 <- lm(c2~x1+x2+c1, data=slcma_df)$resid 
+  slcma_df$r3 <- lm(c3~x1+x2+x3+c1+c2, data=slcma_df)$resid
+  
+  slcma_df$tx1 <- lm(x1~r1+r2+r3, data=slcma_df)$resid
+  slcma_df$tx2 <- lm(x2~r1+r2+r3, data=slcma_df)$resid
+  slcma_df$tx3 <- lm(x3~r1+r2+r3, data=slcma_df)$resid
+  slcma_df$txA <- lm(I(x1+x2+x3)~r1+r2+r3, data=slcma_df)$resid
+  slmca_df$y_res <- lm(y~r1+r2+r3, data=slcma_df)$resid
+  
+  te1 <- lm(y_res~tx1, data=slcma_df)$coef[2]
+  te2 <- lm(y_res~tx2, data=slcma_df)$coef[2]
+  te3 <- lm(y_res~tx3, data=slcma_df)$coef[2]
+  teA <- lm(y_res~txA, data=slcma_df)$coef[2]
+  
+  ts1 <- te1 * sd(slcma_df$tx1)
+  ts2 <- te2 * sd(slcma_df$tx2)
+  ts3 <- te3 * sd(slcma_df$tx3)
+  tsA <- teA * sd(slcma_df$txA)
+  
+  return(list(effects = c(te1, te2, te3, teA), standardised = c(ts1, ts2, ts3, tsA)))
+}
+```
+
+## Results
+```{r echo=FALSE}
+results.df = read.csv("~/Documents/PhD/SLCMAwork/SimulationStudy/SimStudyQ2/FullSimulation/corrected.out.df.csv")
+```
+
+### Number of disagreement scenarios:
+- After filtering out double NULLs (total remaining cases: 1731)
+```{r echo=FALSE}
+nrow(results.df[results.df$agree == "no"& !(results.df$x.hypothesis == "NULL" & results.df$gamma == 0) & !(results.df$c.pathway == "None" & results.df$x.hypothesis == "NULL"),])
+```
+
+### Number of unique parameter values in disagreement scenarios:
+```{r echo=FALSE}
+kable(results.df[results.df$agree == "no" & !(results.df$x.hypothesis == "NULL" & results.df$gamma == 0) & !(results.df$c.pathway == "None" & results.df$x.hypothesis == "NULL"),c(1:2, 4:6)] %>% summarise_all(list(~n_distinct(.))))
+```
+
+Gamma has fewer than possible unique values. There are no gamma = 0 disagreement scenarios (to be expected I guess)
+```{r echo=FALSE}
+kable(results.df[results.df$agree == "no" & !(results.df$x.hypothesis == "NULL" & results.df$gamma == 0),] %>% count(gamma))
+```
+
+### Disagreement scenarios with gamma = 1 (and no double nulls):
+```{r echo=FALSE}
+kable(results.df[results.df$agree == "no" & results.df$gamma == 1 & !(results.df$x.hypothesis == "NULL" & results.df$gamma == 0) & !(results.df$x.hypothesis == "NULL" & results.df$gamma == 0) & !(results.df$c.pathway == "None" & results.df$x.hypothesis == "NULL"),c(1:2, 4:5, 9:10)])
+```
+
+### Disagreement scenarios with small gamma (1,2) and <= 0.2 covariate effect size (and no double nulls):
+```{r echo=FALSE}
+kable(results.df[results.df$agree == "no" & results.df$gamma != 25 & results.df$c.direct.effect != 0.5 & !(results.df$x.hypothesis == "NULL" & results.df$gamma == 0) & !(results.df$x.hypothesis == "NULL" & results.df$gamma == 0) & !(results.df$c.pathway == "None" & results.df$x.hypothesis == "NULL"),c(1:2,4:6,9:10)])
+```
+
+### Very close to disagreeing: Regular
+```{r echo=FALSE}
+
+max2 = function(dfrow){
+  return(sqrt(sort(unname(dfrow), decreasing = TRUE)[2]))
+}
+
+ch.results.df = results.df %>%
+  filter(agree == "yes") %>%
+  filter(!(gamma == 0 & x.hypothesis == "NULL")) %>%
+  filter(!(c.pathway == "None" & x.hypothesis == "NULL")) %>%
+  mutate(max.reg = sqrt(apply(X=data.frame(reg.sta.A**2, reg.sta.x1**2, reg.sta.x2**2, reg.sta.x3**2), MARGIN=1, FUN=max))) %>%
+  mutate(max2.reg = apply(X=data.frame(reg.sta.A**2, reg.sta.x1**2, reg.sta.x2**2, reg.sta.x3**2), MARGIN=1, FUN=max2)) %>%
+  mutate(weighted.max.reg.diff = (max.reg - max2.reg)/(max.reg + max2.reg)) %>%
+  mutate(max.dm = sqrt(apply(X=data.frame(dm.sta.A**2, dm.sta.x1**2, dm.sta.x2**2, dm.sta.x3**2), MARGIN=1, FUN=max))) %>%
+  mutate(max2.dm = apply(X=data.frame(dm.sta.A**2, dm.sta.x1**2, dm.sta.x2**2, dm.sta.x3**2), MARGIN=1, FUN=max2)) %>%
+  mutate(weighted.max.dm.diff = (max.dm - max2.dm)/(max.dm + max2.dm)) %>%
+  mutate(mag.method.diff = (weighted.max.reg.diff - weighted.max.dm.diff)**2)
+
+kable(ch.results.df %>% arrange(weighted.max.reg.diff) %>% dplyr::select(c(1:2, 4:6, 8, 29)) %>% head())
+```
+
+### Very close to disagreeing: Direct and mediated
+```{r echo=FALSE}
+kable(ch.results.df %>% arrange(weighted.max.dm.diff) %>% dplyr::select(c(1:2, 4:6, 8, 32)) %>% head())
+```
+
+### Very close to disagreeing: One method close, the other not
+```{r echo=FALSE}
+kable(ch.results.df %>% arrange(desc(mag.method.diff)) %>% dplyr::select(c(1:2, 4:6, 8, 29, 32:33)) %>% head())
+```
+
+# Have a table summarising agreement / disagreement here
+```{r echo=FALSE}
+g1 = results.df[!(results.df$x.hypothesis == "NULL" & results.df$gamma == 0) & !(results.df$c.pathway == "None" & results.df$x.hypothesis == "NULL"),] %>%
+  group_by(gamma, agree) %>% count()
+
+g1.lj = g1 %>% group_by(gamma) %>% summarise(tot = sum(n))
+  
+g.action = g1 %>% 
+  filter(agree == "yes") %>%
+  left_join(g1.lj, by = join_by(gamma)) %>%
+  mutate(prop.agree = n/tot) %>%
+  ungroup() %>%
+  dplyr::select(gamma, prop.agree)
+
+## repeat for each action
+
+## cor structure
+cor1 = results.df[!(results.df$x.hypothesis == "NULL" & results.df$gamma == 0) & !(results.df$c.pathway == "None" & results.df$x.hypothesis == "NULL"),] %>%
+  group_by(cor.structure, agree) %>% count()
+
+cor1.lj = cor1 %>% group_by(cor.structure) %>% summarise(tot = sum(n))
+  
+cor.action = cor1 %>% 
+  filter(agree == "yes") %>%
+  left_join(cor1.lj, by = join_by(cor.structure)) %>%
+  mutate(prop.agree = n/tot) %>%
+  ungroup() %>%
+  dplyr::select(cor.structure, prop.agree)
+
+## x.hypo
+xh1 = results.df[!(results.df$x.hypothesis == "NULL" & results.df$gamma == 0) & !(results.df$c.pathway == "None" & results.df$x.hypothesis == "NULL"),] %>%
+  group_by(x.hypothesis, agree) %>% count()
+
+xh1.lj = xh1 %>% group_by(x.hypothesis) %>% summarise(tot = sum(n))
+  
+xh.action = xh1 %>% 
+  filter(agree == "yes") %>%
+  left_join(xh1.lj, by = join_by(x.hypothesis)) %>%
+  mutate(prop.agree = n/tot) %>%
+  ungroup() %>%
+  dplyr::select(x.hypothesis, prop.agree)
+
+## c.hypo
+ch1 = results.df[!(results.df$x.hypothesis == "NULL" & results.df$gamma == 0) & !(results.df$c.pathway == "None" & results.df$x.hypothesis == "NULL"),] %>%
+  group_by(c.pathway, agree) %>% count()
+
+ch1.lj = ch1 %>% group_by(c.pathway) %>% summarise(tot = sum(n))
+  
+ch.action = ch1 %>% 
+  filter(agree == "yes") %>%
+  left_join(ch1.lj, by = join_by(c.pathway)) %>%
+  mutate(prop.agree = n/tot) %>%
+  ungroup() %>%
+  dplyr::select(c.pathway, prop.agree)
+
+## c direct effect
+cd1 = results.df[!(results.df$x.hypothesis == "NULL" & results.df$gamma == 0) & !(results.df$c.pathway == "None" & results.df$x.hypothesis == "NULL"),] %>%
+  group_by(c.direct.effect, agree) %>% count()
+
+cd1.lj = cd1 %>% group_by(c.direct.effect) %>% summarise(tot = sum(n))
+  
+cd.action = cd1 %>% 
+  filter(agree == "yes") %>%
+  left_join(cd1.lj, by = join_by(c.direct.effect)) %>%
+  mutate(prop.agree = n/tot) %>%
+  ungroup() %>%
+  dplyr::select(c.direct.effect, prop.agree)
+
+```
+
+```{r echo=FALSE}
+## may need moving elsewhere
+## can turn into a function?
+
+# fv: first variable
+#   1: cor.structure
+#   2: x.hypo
+#   3: x.direct.effect <- this one does not change at all <- do not use
+#   4: c.pathway
+#   5: c.direct.effect
+#   6: gamma
+# get("a", x)
+get_second_level_tile_plotting_df = function(first.variable, second.variable, df){
+  
+  variable.options = colnames(df)[1:6] # update comment
+  fv = variable.options[first.variable]
+  sv = variable.options[second.variable]
+  
+  t2 = df[!(df$x.hypothesis == "NULL" & df$gamma == 0) & !(df$c.pathway == "None" & df$x.hypothesis == "NULL"),] %>%
+  group_by(get(fv), get(sv), agree) %>% count()
+  colnames(t2) = c(fv, sv, "agree", "n")
+  
+  t2.lj = t2 %>% group_by(get(fv), get(sv)) %>% summarise(tot = sum(n))
+  colnames(t2.lj) = c(fv, sv, "tot")
+  
+  t.action = t2 %>% 
+  filter(agree == "yes") %>%
+  left_join(t2.lj) %>%
+  mutate(prop.agree = n/tot) %>%
+  ungroup() %>%
+  dplyr::select(c(1,2,6))
+}
+
+cor.by.x.df = get_second_level_tile_plotting_df(1, 2, results.df)
+cor.by.x.df %>%
+  mutate(x.hypothesis = case_when(
+    x.hypothesis == "A" ~ "All x",
+    x.hypothesis == "NULL" ~ "No x",
+    .default = x.hypothesis
+  )) %>%
+  mutate(cor.structure = case_when(
+    cor.structure == "Observed(ish)" ~ "Observed",
+    .default = cor.structure
+  )) %>%
+  ggplot(aes(x = factor(cor.structure, levels = c("Observed", "X to C greater", "C to X greater", "Increasing", "Decreasing")), y = factor(x.hypothesis, levels = c("x1", "x2", "x3", "All x", "No x")), label = round(1 - prop.agree, 2))) +
+  geom_tile(aes(fill = 1 - prop.agree)) +
+  geom_text() +
+  theme_minimal() +
+  #scale_y_continuous(limits = c(1,3)) +
+  scale_fill_continuous(limits = c(0,1), low = "white", high = "red") +
+  #facet_wrap(vars(action), scales = "free_x") +
+  theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = .5), panel.grid.minor.y = element_blank()) +
+  xlab("") +
+  ylab("Timing of exposure direct effect") +
+  guides(fill=guide_legend(title="Disagreement proportion")) +
+  coord_flip()
+
+cor.by.gamma.df = get_second_level_tile_plotting_df(1, 6, results.df)
+cor.by.gamma.df %>%
+  mutate(cor.structure = case_when(
+    cor.structure == "Observed(ish)" ~ "Observed",
+    .default = cor.structure
+  )) %>%
+  ggplot(aes(x = factor(cor.structure, levels = c("Observed", "X to C greater", "C to X greater", "Increasing", "Decreasing")), y = factor(gamma, levels = unique(gamma)), label = round(1 - prop.agree, 2))) +
+  geom_tile(aes(fill = 1 - prop.agree)) +
+  geom_text() +
+  theme_minimal() +
+  #scale_y_continuous(limits = c(1,3)) +
+  scale_fill_continuous(limits = c(0,1), low = "white", high = "red") +
+  #facet_wrap(vars(action), scales = "free_x") +
+  theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = .5), panel.grid.minor.y = element_blank()) +
+  xlab("") +
+  ylab("Correlation strength") +
+  guides(fill=guide_legend(title="Disagreement proportion")) +
+  coord_flip()
+
+cor.by.ces.df = get_second_level_tile_plotting_df(1, 5, results.df)
+cor.by.ces.df %>%
+  mutate(cor.structure = case_when(
+    cor.structure == "Observed(ish)" ~ "Observed",
+    .default = cor.structure
+  )) %>%
+  ggplot(aes(x = factor(cor.structure, levels = c("Observed", "X to C greater", "C to X greater", "Increasing", "Decreasing")), y = factor(c.direct.effect, levels = unique(c.direct.effect)), label = round(1 - prop.agree, 2))) +
+  geom_tile(aes(fill = 1 - prop.agree)) +
+  geom_text() +
+  theme_minimal() +
+  #scale_y_continuous(limits = c(1,3)) +
+  scale_fill_continuous(limits = c(0,1), low = "white", high = "red") +
+  #facet_wrap(vars(action), scales = "free_x") +
+  theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = .5), panel.grid.minor.y = element_blank()) +
+  xlab("") +
+  ylab("Covariate direct effect size") +
+  guides(fill=guide_legend(title="Disagreement proportion")) +
+  coord_flip()
+
+cor.by.cpath.df = get_second_level_tile_plotting_df(1, 4, results.df)
+cor.by.cpath.df %>%
+  mutate(c.pathway = case_when(
+    c.pathway == "All" ~ "All c",
+    c.pathway == "None" ~ "No c",
+    .default = c.pathway
+  )) %>%
+  mutate(cor.structure = case_when(
+    cor.structure == "Observed(ish)" ~ "Observed",
+    .default = cor.structure
+  )) %>%
+  ggplot(aes(x = factor(cor.structure, levels = c("Observed", "X to C greater", "C to X greater", "Increasing", "Decreasing")), y = factor(c.pathway, levels = c("c1", "c2", "c3", "All c", "No c")), label = round(1 - prop.agree, 2))) +
+  geom_tile(aes(fill = 1 - prop.agree)) +
+  geom_text() +
+  theme_minimal() +
+  #scale_y_continuous(limits = c(1,3)) +
+  scale_fill_continuous(limits = c(0,1), low = "white", high = "red") +
+  #facet_wrap(vars(action), scales = "free_x") +
+  theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = .5), panel.grid.minor.y = element_blank()) +
+  xlab("") +
+  ylab("Timing of covariate direct effect") +
+  guides(fill=guide_legend(title="Disagreement proportion")) +
+  coord_flip()
+
+```
+
+```{r include=FALSE}
+t2 = results.df[!(results.df$x.hypothesis == "NULL" & results.df$gamma == 0) & !(results.df$c.pathway == "None" & results.df$x.hypothesis == "NULL"),] %>%
+  group_by(cor.structure, gamma, agree) %>% count()
+
+t2.lj = t2 %>% group_by(cor.structure, gamma) %>% summarise(tot = sum(n))
+
+t.action = t2 %>% 
+  filter(agree == "yes") %>%
+  left_join(t2.lj, by = join_by(cor.structure, gamma)) %>%
+  mutate(prop.agree = n/tot) %>%
+  ungroup() %>%
+  dplyr::select(cor.structure, gamma, prop.agree)
+
+t.action %>%
+  ggplot(aes(x = factor(gamma, levels = unique(gamma)), y = factor(cor.structure, levels = c("Observed(ish)", "X to C greater", "C to X greater", "Increasing", "Decreasing")), label = round(prop.agree, 2))) +
+  geom_tile(aes(fill = prop.agree)) +
+  geom_text() +
+  theme_minimal() +
+  #scale_y_continuous(limits = c(1,3)) +
+  scale_fill_continuous(limits = c(0,1)) +
+  #facet_wrap(vars(action), scales = "free_x") +
+  theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = .5), panel.grid.minor.y = element_blank()) +
+  xlab("") +
+  ylab("") +
+  guides(fill=guide_legend(title="Agreement proportion"))
+```
+
+```{r echo=FALSE}
+
+g.action = g.action %>% mutate(action = rep("Correlation strength", length(g.action$prop.agree)),
+                    value = gamma) %>%
+  dplyr::select(!gamma)
+cor.action = cor.action %>% mutate(action = rep("Correlation structure", length(cor.action$prop.agree)),
+                    value = cor.structure) %>%
+  dplyr::select(!cor.structure)
+xh.action = xh.action %>% mutate(action = rep("X direct effect", length(xh.action$prop.agree)),
+                    value = x.hypothesis) %>%
+  dplyr::select(!x.hypothesis)
+ch.action = ch.action %>% mutate(action = rep("C direct effect", length(ch.action$prop.agree)),
+                    value = c.pathway) %>%
+  dplyr::select(!c.pathway)
+cd.action = cd.action %>% mutate(action = rep("C direct effect size", length(cd.action$prop.agree)),
+                    value = c.direct.effect) %>%
+  dplyr::select(!c.direct.effect)
+
+action.df = rbind(g.action, cor.action)
+action.df = rbind(action.df, xh.action)
+action.df = rbind(action.df, ch.action)
+action.df = rbind(action.df, cd.action)
+
+action.df = action.df %>%
+  mutate(value = case_when(
+    value == "Observed(ish)" ~ "Observed",
+    value == "NULL" ~ "No x",
+    value == "A" ~ "All x",
+    value == "All" ~ "All c",
+    value == "None" ~ "No c",
+    
+    
+    .default = value
+  ))
+
+action.df %>%
+  ggplot(aes(x = factor(value, levels = value), y = rep(2, length(prop.agree)), label = round(1 - prop.agree, 2))) +
+  geom_tile(aes(fill = 1- prop.agree)) +
+  geom_text(size = 2.8) +
+  theme_minimal() +
+  scale_y_continuous(limits = c(1,3)) +
+  scale_fill_continuous(limits = c(0,1), low = "white", high = "red") +
+  facet_wrap(vars(action), scales = "free_x") +
+  theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = .5), axis.text.y = element_blank(),
+        panel.grid.major.y = element_blank(), panel.grid.minor.y = element_blank()) +
+  xlab("") +
+  ylab("") +
+  guides(fill=guide_legend(title="Disagreement proportion"))
+
+write.csv(action.df, "action.df.csv", row.names = F)
+
+```

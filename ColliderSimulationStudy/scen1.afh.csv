@@ -1,0 +1,10 @@
+Agreement,DME SLCMA selection,SLCMA selection,n iterations
+No,x1,x2,148
+,x1,A,126
+,x2,x1,1
+,x2,A,4
+,A,x1,1
+,A,x2,50
+Yes,x1,x1,170
+,x2,x2,461
+,A,A,39

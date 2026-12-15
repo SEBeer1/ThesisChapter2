@@ -1,0 +1,528 @@
+---
+title: "Chapter 2 corrections"
+author: "Solomon Beer, University of Galway"
+date: "`r Sys.Date()`"
+output:
+  pdf_document: default
+  html_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE)
+library(ggplot2)
+library(ggdag)
+library(geex)
+library(slcma)
+```
+
+# Simulation studies
+
+## Deterministic simulations
+- Deterministic simulations using Cholesky decomposition
+  - Only looking at agreement / disagreement between methods and their selection process
+  - No post-selection inference
+- 3 repeated measures of an exposure
+- 3 repeated measures of a TVC
+- SLCMA selection using LARS, no adjustment for TVC
+- DME SLCMA implementation
+  - FWL theorem implemented correctly
+  - Sandwich estimator used to obtain corrected t-statistics for each life course hypothesis
+  - No use of LARS
+  - This implementation took ~14 hours to run (compared to seconds for the LARS implementation)
+
+```{r echo=TRUE}
+# direct and mediated effects slcma
+dm_SLCMA = function(data){
+  
+  # residualisation
+  m1 = lm(c1 ~ x1, data=data)
+  data$r1 = resid(m1)
+  
+  m2 = lm(c2 ~ x1 + x2 + c1, data=data)
+  data$r2 = resid(m2)
+  
+  m3 = lm(c3 ~ x1 + x2 + x3 + c1 + c2, data=data)
+  data$r3 = resid(m3)
+  
+  # FWL
+  m4 = lm(x1 ~ r1 + r2 + r3, data=data)
+  data$tx1 = resid(m4)
+  
+  m5 = lm(x2 ~ r1 + r2 + r3, data=data)
+  data$tx2 = resid(m5)
+  
+  m6 = lm(x3 ~ r1 + r2 + r3, data=data)
+  data$tx3 = resid(m6)
+  
+  m7 = lm(I(x1 + x2 + x3) ~ r1 + r2 + r3, data=data)
+  data$txA = resid(m7)
+  
+  m8 = lm(y ~ r1 + r2 + r3, data=data)
+  data$y_res = resid(m8)
+  
+  # Regressions
+  m9 <- lm(y_res ~ tx1, data = data)
+  m10 <- lm(y_res ~ tx2, data = data)
+  m11 <- lm(y_res ~ tx3, data = data)
+  m12 <- lm(y_res ~ txA, data = data)
+  
+  # Starting values for geex
+  start <- c(
+    coef(m1),
+    coef(m2),
+    coef(m3),
+    coef(m4),
+    coef(m5),
+    coef(m6),
+    coef(m7),
+    coef(m8),
+    coef(m9),
+    coef(m10),
+    coef(m11),
+    coef(m12)
+  )
+  
+  # estFun not shown here
+  results <- m_estimate(
+    estFUN = estFUN,
+    data = data,
+    root_control = setup_root_control(
+      start = start
+    )
+  )
+  
+  # obtain corrected t-statistics, "t_obs"
+  sw.coefs = results@estimates[c(34,36,38,40)] # the relevant coefficients
+  t_obs = sw.coefs / sqrt(diag(vcov(results)[c(34,36,38,40),c(34,36,38,40)]))
+
+  
+  # out will be coefficients and t-statistics
+  return(list(effects = sw.coefs, standardised = t_obs))
+}
+```
+
+### Results:
+![First factorial level](/home/sol/Documents/PhD/Corrections/Chapter2/determOneLevel.png)
+
+![Second factorial level: Correlation strength](/home/sol/Documents/PhD/Corrections/Chapter2/determCorrelationStrength.png)
+
+![Second factorial level: Exposure effect](/home/sol/Documents/PhD/Corrections/Chapter2/determExposureEffect.png)
+
+![Second factorial level: Covariate effect](/home/sol/Documents/PhD/Corrections/Chapter2/determCovEffect.png)
+
+![Second factorial level: Covariate effect size](/home/sol/Documents/PhD/Corrections/Chapter2/determCovEffectSize.png)
+
+## Stochastic simulations
+- Stochastic simulations using Cholesky decomposition with additional noise
+- Semi-factorial over factorial for computation feasibility
+- With sandwich estimator, considerably larger computational burden
+  - Run time ~1-2 days
+  - Will run over coming days
+  
+\newpage
+    
+## Collider simulations
+### Scenario A
+- C1 a collider due to unmeasured variable U, which affects both C1 and Y
+- No X1, X2, or C effects on Y
+
+![Scenario A: DAG](/home/sol/Documents/PhD/Corrections/Chapter2/colliderScen1.png)
+![Scenario A: X1 boxplot](/home/sol/Documents/PhD/Corrections/Chapter2/colliderScen1X1.png)
+![Scenario A: X2 boxplot](/home/sol/Documents/PhD/Corrections/Chapter2/colliderScen1X2.png)
+![Scenario A: A boxplot](/home/sol/Documents/PhD/Corrections/Chapter2/colliderScen1A.png)
+\begin{table}[h]
+\begin{tabular}{llll}
+Agreement & DME SLCMA selection & SLCMA selection & n iterations \\ \hline
+Yes & x1 & x1 & 170 \\
+ & x2 & x2 & 461 \\
+ & A & A & 39 \\
+No & x1 & x2 & 148 \\
+ & x1 & A & 126 \\
+ & x2 & x1 & 1 \\
+ & x2 & A & 4 \\
+ & A & x1 & 1 \\
+ & A & x2 & 50
+\end{tabular}
+\end{table}
+
+\newpage
+
+
+
+
+### Scenario B
+- C1 a collider due to unmeasured variable U, which affects both C1 and Y
+- X2 direct effect on Y
+
+![Scenario B: DAG](/home/sol/Documents/PhD/Corrections/Chapter2/colliderScen2.png)
+![Scenario B: X1 boxplot](/home/sol/Documents/PhD/Corrections/Chapter2/colliderScen2X1.png)
+![Scenario B: X2 boxplot](/home/sol/Documents/PhD/Corrections/Chapter2/colliderScen2X2.png)
+![Scenario B: A boxplot](/home/sol/Documents/PhD/Corrections/Chapter2/colliderScen2A.png)
+\begin{table}[h]
+\begin{tabular}{llll}
+Agreement & DME SLCMA selection & SLCMA selection & n iterations \\ \hline
+Yes & x1 & x1 & 34 \\
+ & x2 & x2 & 619 \\
+ & A & A & 93 \\
+No & x1 & x2 & 80 \\
+ & x1 & A & 93 \\
+ & x2 & A & 1 \\
+ & A & x2 & 80
+\end{tabular}
+\end{table}
+
+\newpage
+
+# Empirical application
+- Regression with residuals
+- Estimation within sandwich estimator
+- Obtains two-stage regression corrected coefficient covariance matrix
+- Coefficients also obtained from sandwich estimator
+- Select the maximum |t| from sandwich estimator t-statistics
+- Perform max-|t| post-selection inference for this hypothesis
+
+```{r echo=FALSE}
+# read in the data here
+load("~/Downloads/Sol_DCHS_variable_request.Rdata")
+try2 = df %>% dplyr::select(contains(c("SRQ", "sessu", "Externalising"))) %>% 
+  dplyr::select(contains(c("l_12", "l_24", "l_36", "l_48", "e_18", "e_30", "e_42", "e_54", "Externalising")))
+try2 = try2[,c(1:7,9,13)] %>% tidyr::drop_na()
+colnames(try2) = c("x1", "x2", "x3", "x4", "c1", "c2", "c3", "c4", "y")
+
+try2 = try2  %>% 
+  dplyr::mutate(c1 = -1*c1,
+         c2 = -1*c2,
+         c3 = -1*c3,
+         c4 = -1*c4,
+         y = log(y + 1))
+```
+
+```{r echo=TRUE}
+# sandwich 
+data = try2
+#data
+
+# residualisation
+m1 = lm(c1 ~ x1, data=data)
+data$r1 = resid(m1)
+m2 = lm(c2 ~ x1 + x2 + c1, data=data)
+data$r2 = resid(m2)
+m3 = lm(c3 ~ x1 + x2 + x3 + c1 + c2, data=data)
+data$r3 = resid(m3)
+m4 = lm(c4 ~ x1 + x2 + x3 + x4 + c1 + c2 + c3, data=data)
+data$r4 = resid(m4)
+
+# FWL
+m5 = lm(x1 ~ r1 + r2 + r3 + r4, data=data)
+data$tx1 = resid(m5)
+m6 = lm(x2 ~ r1 + r2 + r3 + r4, data=data)
+data$tx2 = resid(m6)
+m7 = lm(x3 ~ r1 + r2 + r3 + r4, data=data)
+data$tx3 = resid(m7)
+m8 = lm(x4 ~ r1 + r2 + r3 + r4, data=data)
+data$tx4 = resid(m8)
+m9 = lm(I(x1 + x2 + x3 + x4) ~ r1 + r2 + r3 + r4, data=data)
+data$txA = resid(m9)
+m10 = lm(y ~ r1 + r2 + r3 + r4, data=data)
+data$y_res = resid(m10)
+
+# Regressions
+m11 <- lm(y_res ~ tx1, data = data)
+m12 <- lm(y_res ~ tx2, data = data)
+m13 <- lm(y_res ~ tx3, data = data)
+m14 <- lm(y_res ~ tx4, data = data)
+m15 <- lm(y_res ~ txA, data = data)
+
+# Starting values for geex
+start <- c(
+  coef(m1),
+  coef(m2),
+  coef(m3),
+  coef(m4),
+  coef(m5),
+  coef(m6),
+  coef(m7),
+  coef(m8),
+  coef(m9),
+  coef(m10),
+  coef(m11),
+  coef(m12),
+  coef(m13),
+  coef(m14),
+  coef(m15)
+)
+
+# estimating functions
+estFUN <- function(data) {
+
+  function(theta) {
+
+    # residualisation
+    alpha10 <- theta[1]
+    alpha11 <- theta[2]
+    
+    alpha20 <- theta[3]
+    alpha21 <- theta[4]
+    alpha22 <- theta[5]
+    alpha23 <- theta[6]
+    
+    alpha30 <- theta[7]
+    alpha31 <- theta[8]
+    alpha32 <- theta[9]
+    alpha33 <- theta[10]
+    alpha34 <- theta[11]
+    alpha35 <- theta[12]
+    
+    alpha40 <- theta[13]
+    alpha41 <- theta[14]
+    alpha42 <- theta[15]
+    alpha43 <- theta[16]
+    alpha44 <- theta[17]
+    alpha45 <- theta[18]
+    alpha46 <- theta[19]
+    alpha47 <- theta[20]
+
+    r1 <- data$c1 - alpha10 - alpha11 * data$x1
+    r2 <- data$c2 - alpha20 - alpha21 * data$x1 - alpha22 * data$x2 - alpha23 * data$c1
+    r3 <- data$c3 - alpha30 - alpha31 * data$x1 - alpha32 * data$x2 - alpha33 * data$x3 - 
+                              alpha34 * data$c1 - alpha35 * data$c2
+    r4 <- data$c4 - alpha40 - alpha41 * data$x1 - alpha42 * data$x2 - alpha43 * data$x3 -
+                              alpha44 * data$x4 - alpha45 * data$c1 - alpha46 * data$c2 - 
+                              alpha47 * data$c3
+
+    # FWL
+    gamma10 <- theta[21]
+    gamma11 <- theta[22]
+    gamma12 <- theta[23]
+    gamma13 <- theta[24]
+    gamma14 <- theta[25]
+
+    gamma20 <- theta[26]
+    gamma21 <- theta[27]
+    gamma22 <- theta[28]
+    gamma23 <- theta[29]
+    gamma24 <- theta[30]
+    
+    gamma30 <- theta[31]
+    gamma31 <- theta[32]
+    gamma32 <- theta[33]
+    gamma33 <- theta[34]
+    gamma34 <- theta[35]
+    
+    gamma40 <- theta[36]
+    gamma41 <- theta[37]
+    gamma42 <- theta[38]
+    gamma43 <- theta[39]
+    gamma44 <- theta[40]
+
+    gammaA0 <- theta[41]
+    gammaA1 <- theta[42]
+    gammaA2 <- theta[43]
+    gammaA3 <- theta[44]
+    gammaA4 <- theta[45]
+
+    delta0 <- theta[46]
+    delta1 <- theta[47]
+    delta2 <- theta[48]
+    delta3 <- theta[49]
+    delta4 <- theta[50]
+
+    tx1 <- data$x1 - gamma10 - gamma11 * r1 - gamma12 * r2 - gamma13 * r3 - gamma14 * r4
+    tx2 <- data$x2 - gamma20 - gamma21 * r1 - gamma22 * r2 - gamma23 * r3 - gamma24 * r4
+    tx3 <- data$x3 - gamma30 - gamma31 * r1 - gamma32 * r2 - gamma33 * r3 - gamma34 * r4
+    tx4 <- data$x4 - gamma40 - gamma41 * r1 - gamma42 * r2 - gamma43 * r3 - gamma44 * r4
+    txA <- (data$x1 + data$x2 + data$x3 + data$x4) - gammaA0 - gammaA1 * r1 - gammaA2 * r2 - gammaA3 * r3 - gammaA4 * r4
+
+    y_res <- data$y - delta0 - delta1 * r1 - delta2 * r2 - delta3 * r3 - delta4 * r4
+
+    # regressions
+    eta1 <- theta[51]
+    beta1 <- theta[52]
+
+    eta2 <- theta[53]
+    beta2 <- theta[54]
+    
+    eta3 <- theta[55]
+    beta3 <- theta[56]
+    
+    eta4 <- theta[57]
+    beta4 <- theta[58]
+
+    etaA <- theta[59]
+    betaA <- theta[60]
+
+    eps1 <- y_res - eta1 - beta1 * tx1
+    eps2 <- y_res - eta2 - beta2 * tx2
+    eps3 <- y_res - eta3 - beta3 * tx3
+    eps4 <- y_res - eta4 - beta4 * tx4
+    epsA <- y_res - etaA - betaA * txA
+
+    # stack equations
+    c(
+      # residualisation
+      r1,
+      data$x1 * r1,
+      
+      r2,
+      data$x1 * r2,
+      data$x2 * r2,
+      data$c1 * r2,
+      
+      r3,
+      data$x1 * r3,
+      data$x2 * r3,
+      data$x3 * r3,
+      data$c1 * r3,
+      data$c2 * r3,
+      
+      r4,
+      data$x1 * r4,
+      data$x2 * r4,
+      data$x3 * r4,
+      data$x4 * r4,
+      data$c1 * r4,
+      data$c2 * r4,
+      data$c3 * r4,
+
+      # FWL 
+      tx1,
+      r1 * tx1,
+      r2 * tx1,
+      r3 * tx1,
+      r4 * tx1,
+
+      tx2,
+      r1 * tx2,
+      r2 * tx2,
+      r3 * tx2,
+      r4 * tx2,
+      
+      tx3,
+      r1 * tx3,
+      r2 * tx3,
+      r3 * tx3,
+      r4 * tx3,
+      
+      tx4,
+      r1 * tx4,
+      r2 * tx4,
+      r3 * tx4,
+      r4 * tx4,
+
+      txA,
+      r1 * txA,
+      r2 * txA,
+      r3 * txA,
+      r4 * txA,
+
+      y_res,
+      r1 * y_res,
+      r2 * y_res,
+      r3 * y_res,
+      r4 * y_res,
+
+      # regressions
+      eps1,
+      tx1 * eps1,
+
+      eps2,
+      tx2 * eps2,
+      
+      eps3,
+      tx3 * eps3,
+      
+      eps4,
+      tx4 * eps4,
+
+      epsA,
+      txA * epsA
+    )
+  }
+}
+
+results <- m_estimate(
+  estFUN = estFUN,
+  data = data,
+  root_control = setup_root_control(
+    start = start
+  )
+)
+
+n <- length(data$y_res)
+p <- 5 # number of xhypos
+d <- 336 - p - 4 # 4 covariates
+
+sw.coefs = results@estimates[c(52,54,56,58,60)]
+t_obs = sw.coefs / sqrt(diag(vcov(results)[c(52,54,56,58,60),c(52,54,56,58,60)]))
+Sigma_r = cov2cor(vcov(results)[c(52,54,56,58,60),c(52,54,56,58,60)])
+
+selection = which.max(abs(t_obs))
+
+set.seed(2512)
+p.maxt <- 1 - pmvt(lower=-rep(max(abs(t_obs)),p),
+                   upper= rep(max(abs(t_obs)),p),
+                   delta= rep(0,p), 
+                   df= d, sigma= Sigma_r, 
+                   algorithm=GenzBretz(maxpts=150000)) # default maxpts=25000
+
+set.seed(2512)
+t_crit <- qmvt(0.95, tail = "both.tails", df=d,
+               sigma=Sigma_r, 
+          algorithm=GenzBretz(maxpts=150000))$quantile
+
+lower <- sw.coefs[selection] - t_crit*sqrt(diag(vcov(results)[c(52,54,56,58,60),c(52,54,56,58,60)]))[selection]
+upper <- sw.coefs[selection] + t_crit*sqrt(diag(vcov(results)[c(52,54,56,58,60),c(52,54,56,58,60)]))[selection]
+
+# hypothesis with greatest |t|
+coefficients <- cbind(sw.coefs[selection], p.maxt, cbind(lower,upper))
+coefficients
+```
+
+## Comparison to SLCMA
+```{r echo=TRUE}
+
+my_slcma = slcma(y ~ x1 + x2 + x3 + x4 + Accumulation(x1,x2,x3,x4), data=data, silent=TRUE)
+
+## run maxt
+x = my_slcma
+
+y_resid <- x$y_resid
+X_hypos <- x$X_hypos
+n <- length(y_resid)
+p <- dim(X_hypos)[2]
+d <- x$multiple$df2
+sumsq <- x$fit$normx
+X_normed <- scale(X_hypos, scale=sumsq)
+Xt <- t(X_normed)
+XtX <- Xt %*% X_normed
+Xty <- Xt %*% y_resid 
+selection <- x$fit$action[[1]]
+r <- Xty[selection]
+s <- x$multiple$sigma 
+
+set.seed(2512)
+p.maxt <- 1 - pmvt(lower=-rep(abs(r),p),
+                   upper= rep(abs(r),p),
+                   delta= rep(0,p), 
+                   df= d, sigma= s^2 * XtX, 
+                   algorithm=GenzBretz(maxpts=25000))
+
+set.seed(2512)
+radius <- qmvt(0.975, df=d, sigma=s^2 * XtX, 
+          algorithm=GenzBretz(maxpts=150000))$quantile
+lower <- r - radius
+upper <- r + radius
+
+coefficients <- cbind(r / sumsq[selection], p.maxt, cbind(lower,upper) / sumsq[selection])
+rownames(coefficients) = "A"
+coefficients
+```
+
+# Epigenetic application
+- Rerun epigenetic application
+- Full rerun using only sandwich estimator computationally intense
+- Plan is to initially rerun using LARS and DME SLCMA with correct FWL implementation, but no two stage regression uncertainty correction
+- Using a p-value threshold of $5e^-7$ create a list of CpG sites for re-analysis with full sandwich estimator
+  - Lower threshold in case any CpG sites missed
+- Is similar to the original application, where confidence intervals from the max-t procedure were only obtained for the sites found with p-value < $1e^-7$
+
