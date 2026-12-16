@@ -94,30 +94,225 @@ reg_SLCMA = function(slcma_df){
   return(list(effects = c(e1, e2, e3, eA), standardised = c(s1, s2, s3, sA)))
 }
 
+# estimating functions
+estFUN <- function(data) {
+  
+  function(theta) {
+    
+    # residualisation
+    alpha10 <- theta[1]
+    alpha11 <- theta[2]
+    
+    alpha20 <- theta[3]
+    alpha21 <- theta[4]
+    alpha22 <- theta[5]
+    alpha23 <- theta[6]
+    
+    alpha30 <- theta[7]
+    alpha31 <- theta[8]
+    alpha32 <- theta[9]
+    alpha33 <- theta[10]
+    alpha34 <- theta[11]
+    alpha35 <- theta[12]
+    
+    r1 <- data$c1 - alpha10 - alpha11 * data$x1
+    
+    r2 <- data$c2 - alpha20 - alpha21 * data$x1 -
+      alpha22 * data$x2 - alpha23 * data$c1
+    
+    r3 <- data$c3 - alpha30 - alpha31 * data$x1 -
+      alpha32 * data$x2 - alpha33 * data$x3 -
+      alpha34 * data$c1 - alpha35 * data$c2
+    
+    # FWL
+    gamma10 <- theta[13]
+    gamma11 <- theta[14]
+    gamma12 <- theta[15]
+    gamma13 <- theta[16]
+    
+    gamma20 <- theta[17]
+    gamma21 <- theta[18]
+    gamma22 <- theta[19]
+    gamma23 <- theta[20]
+    
+    gamma30 <- theta[21]
+    gamma31 <- theta[22]
+    gamma32 <- theta[23]
+    gamma33 <- theta[24]
+    
+    gammaA0 <- theta[25]
+    gammaA1 <- theta[26]
+    gammaA2 <- theta[27]
+    gammaA3 <- theta[28]
+    
+    delta0 <- theta[29]
+    delta1 <- theta[30]
+    delta2 <- theta[31]
+    delta3 <- theta[32]
+    
+    tx1 <- data$x1 - gamma10 -
+      gamma11 * r1 - gamma12 * r2 - gamma13 * r3
+    
+    tx2 <- data$x2 - gamma20 -
+      gamma21 * r1 - gamma22 * r2 - gamma23 * r3
+    
+    tx3 <- data$x3 - gamma30 -
+      gamma31 * r1 - gamma32 * r2 - gamma33 * r3
+    
+    txA <- (data$x1 + data$x2 + data$x3) - gammaA0 -
+      gammaA1 * r1 - gammaA2 * r2 - gammaA3 * r3
+    
+    y_res <- data$y - delta0 -
+      delta1 * r1 - delta2 * r2 - delta3 * r3
+    
+    # regressions
+    eta1 <- theta[33]
+    beta1 <- theta[34]
+    
+    eta2 <- theta[35]
+    beta2 <- theta[36]
+    
+    eta3 <- theta[37]
+    beta3 <- theta[38]
+    
+    etaA <- theta[39]
+    betaA <- theta[40]
+    
+    eps1 <- y_res - eta1 - beta1 * tx1
+    eps2 <- y_res - eta2 - beta2 * tx2
+    eps3 <- y_res - eta3 - beta3 * tx3
+    epsA <- y_res - etaA - betaA * txA
+    
+    # stack equations
+    c(
+      # residualisation
+      r1,
+      data$x1 * r1,
+      
+      r2,
+      data$x1 * r2,
+      data$x2 * r2,
+      data$c1 * r2,
+      
+      r3,
+      data$x1 * r3,
+      data$x2 * r3,
+      data$x3 * r3,
+      data$c1 * r3,
+      data$c2 * r3,
+      
+      # FWL
+      tx1,
+      r1 * tx1,
+      r2 * tx1,
+      r3 * tx1,
+      
+      tx2,
+      r1 * tx2,
+      r2 * tx2,
+      r3 * tx2,
+      
+      tx3,
+      r1 * tx3,
+      r2 * tx3,
+      r3 * tx3,
+      
+      txA,
+      r1 * txA,
+      r2 * txA,
+      r3 * txA,
+      
+      y_res,
+      r1 * y_res,
+      r2 * y_res,
+      r3 * y_res,
+      
+      # regressions
+      eps1,
+      tx1 * eps1,
+      
+      eps2,
+      tx2 * eps2,
+      
+      eps3,
+      tx3 * eps3,
+      
+      epsA,
+      txA * epsA
+    )
+  }
+}
+
 # direct and mediated effects slcma
-dm_SLCMA = function(slcma_df){
+dm_SLCMA = function(data){
   
-  slcma_df$r1 <- lm(c1~x1, data=slcma_df)$resid
-  slcma_df$r2 <- lm(c2~x1+x2+c1, data=slcma_df)$resid 
-  slcma_df$r3 <- lm(c3~x1+x2+x3+c1+c2, data=slcma_df)$resid
+  # residualisation
+  m1 = lm(c1 ~ x1, data=data)
+  data$r1 = resid(m1)
   
-  slcma_df$tx1 <- lm(x1~r1+r2+r3, data=slcma_df)$resid
-  slcma_df$tx2 <- lm(x2~r1+r2+r3, data=slcma_df)$resid
-  slcma_df$tx3 <- lm(x3~r1+r2+r3, data=slcma_df)$resid
-  slcma_df$txA <- lm(I(x1+x2+x3)~r1+r2+r3, data=slcma_df)$resid
-  slcma_df$y_res <- lm(y~r1+r2+r3, data=slcma_df)$resid
+  m2 = lm(c2 ~ x1 + x2 + c1, data=data)
+  data$r2 = resid(m2)
   
-  te1 <- lm(y_res~tx1, data=slcma_df)$coef[2]
-  te2 <- lm(y_res~tx2, data=slcma_df)$coef[2]
-  te3 <- lm(y_res~tx3, data=slcma_df)$coef[2]
-  teA <- lm(y_res~txA, data=slcma_df)$coef[2]
+  m3 = lm(c3 ~ x1 + x2 + x3 + c1 + c2, data=data)
+  data$r3 = resid(m3)
   
-  ts1 <- te1 * sd(slcma_df$tx1)
-  ts2 <- te2 * sd(slcma_df$tx2)
-  ts3 <- te3 * sd(slcma_df$tx3)
-  tsA <- teA * sd(slcma_df$txA)
+  # FWL
+  m4 = lm(x1 ~ r1 + r2 + r3, data=data)
+  data$tx1 = resid(m4)
   
-  return(list(effects = c(te1, te2, te3, teA), standardised = c(ts1, ts2, ts3, tsA)))
+  m5 = lm(x2 ~ r1 + r2 + r3, data=data)
+  data$tx2 = resid(m5)
+  
+  m6 = lm(x3 ~ r1 + r2 + r3, data=data)
+  data$tx3 = resid(m6)
+  
+  m7 = lm(I(x1 + x2 + x3) ~ r1 + r2 + r3, data=data)
+  data$txA = resid(m7)
+  
+  m8 = lm(y ~ r1 + r2 + r3, data=data)
+  data$y_res = resid(m8)
+  
+  # Regressions
+  m9 <- lm(y_res ~ tx1, data = data)
+  m10 <- lm(y_res ~ tx2, data = data)
+  m11 <- lm(y_res ~ tx3, data = data)
+  m12 <- lm(y_res ~ txA, data = data)
+  
+  # Starting values for geex
+  start <- c(
+    coef(m1),
+    coef(m2),
+    coef(m3),
+    coef(m4),
+    coef(m5),
+    coef(m6),
+    coef(m7),
+    coef(m8),
+    coef(m9),
+    coef(m10),
+    coef(m11),
+    coef(m12)
+  )
+  
+  results <- m_estimate(
+    estFUN = estFUN,
+    data = data,
+    root_control = setup_root_control(
+      start = start
+    )
+  )
+  
+  sw.coefs = results@estimates[c(34,36,38,40)]
+  n <- length(data$y_res)
+  p <- 4 # number of xhypos
+  d <- n - p -3 # 3 covariates
+  
+  # obtain corrected t-statistics, "t_obs"
+  t_obs = sw.coefs / sqrt(diag(vcov(results)[c(34,36,38,40),c(34,36,38,40)]))
+  
+  
+  # out will be coefficients and t-statistics
+  return(list(effects = sw.coefs, standardised = t_obs))
 }
 
 # can loop through this - edit this!
@@ -258,9 +453,6 @@ run_nsim_for_one_combo = function(cov.matrix, gtem, sample.size, x.hypo, x.des, 
   
   seed.store = vector("list", nsim)
   
-    
-  
-  
   
   for(i in 1:nsim){
     
@@ -302,255 +494,13 @@ run_nsim_for_one_combo = function(cov.matrix, gtem, sample.size, x.hypo, x.des, 
     
     setNames(seed.store, paste0("iteration", 1:nsim))
     
+    # print progress
+    if(i %% 100 == 0){
+      print(i)
+    }
+    
     return(list(out.df = out.df, seed.list = seed.store))
 }
-
-run_noisy_sims_baseline1 = function(baseline, alt.cor, alt.x.hypo, alt.c.hypo, alt.c.hypo.des, alt.gamma, alt.sample.size, alt.rsquared, x.des, nsim){
-  
-  # run baseline
-  
-  # set up hypos
-  x.hypo = set_x.hypo(baseline[2])
-  c.hypo = set_c.hypo(baseline[3])
-  
-  c1.out = run_nsim_for_one_combo(read_cov(baseline[1]), as.numeric(baseline[5]), as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                  as.numeric(baseline[4]), as.numeric(baseline[7]), nsim, baseline[1], baseline[2], baseline[3])
-  
-  # loop through cor.structures
-  c2.out = run_nsim_for_one_combo(read_cov(alt.cor[1]), as.numeric(baseline[5]), as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                  as.numeric(baseline[4]), as.numeric(baseline[7]), nsim, alt.cor[1], baseline[2], baseline[3])
-  
-  c3.out = run_nsim_for_one_combo(read_cov(alt.cor[2]), as.numeric(baseline[5]), as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                  as.numeric(baseline[4]), as.numeric(baseline[7]), nsim, alt.cor[2], baseline[2], baseline[3])
-  
-  c4.out = run_nsim_for_one_combo(read_cov(alt.cor[3]), as.numeric(baseline[5]), as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                  as.numeric(baseline[4]), as.numeric(baseline[7]), nsim, alt.cor[3], baseline[2], baseline[3])
-  
-  c5.out = run_nsim_for_one_combo(read_cov(alt.cor[4]), as.numeric(baseline[5]), as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                  as.numeric(baseline[4]), as.numeric(baseline[7]), nsim, alt.cor[4], baseline[2], baseline[3])
-  
-  # loop through x.hypos
-  x.hypo = set_x.hypo(alt.x.hypo[1])
-  c6.out = run_nsim_for_one_combo(read_cov(baseline[1]), as.numeric(baseline[5]), as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                  as.numeric(baseline[4]), as.numeric(baseline[7]), nsim, baseline[1], alt.x.hypo[1], baseline[3])
-  
-  x.hypo = set_x.hypo(alt.x.hypo[2])
-  c7.out = run_nsim_for_one_combo(read_cov(baseline[1]), as.numeric(baseline[5]), as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                  as.numeric(baseline[4]), as.numeric(baseline[7]), nsim, baseline[1], alt.x.hypo[2], baseline[3])
-  
-  x.hypo = set_x.hypo(alt.x.hypo[3])
-  c8.out = run_nsim_for_one_combo(read_cov(baseline[1]), as.numeric(baseline[5]), as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                  as.numeric(baseline[4]), as.numeric(baseline[7]), nsim, baseline[1], alt.x.hypo[3], baseline[3])
-  
-  x.hypo = set_x.hypo(alt.x.hypo[4])
-  c9.out = run_nsim_for_one_combo(read_cov(baseline[1]), as.numeric(baseline[5]), as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                  as.numeric(baseline[4]), as.numeric(baseline[7]), nsim, baseline[1], alt.x.hypo[4], baseline[3])
-  
-  x.hypo = set_x.hypo(baseline[2])
-  
-  # loop through c.hypos
-  c.hypo = set_c.hypo(alt.c.hypo[1])
-  c10.out = run_nsim_for_one_combo(read_cov(baseline[1]), as.numeric(baseline[5]), as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                  as.numeric(baseline[4]), as.numeric(baseline[7]), nsim, baseline[1], baseline[2], alt.c.hypo[1])
-  
-  c.hypo = set_c.hypo(alt.c.hypo[2])
-  c11.out = run_nsim_for_one_combo(read_cov(baseline[1]), as.numeric(baseline[5]), as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                   as.numeric(baseline[4]), as.numeric(baseline[7]), nsim, baseline[1], baseline[2], alt.c.hypo[2])
-  
-  c.hypo = set_c.hypo(alt.c.hypo[3])
-  c12.out = run_nsim_for_one_combo(read_cov(baseline[1]), as.numeric(baseline[5]), as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                   as.numeric(baseline[4]), as.numeric(baseline[7]), nsim, baseline[1], baseline[2], alt.c.hypo[3])
-  
-  c.hypo = set_c.hypo(alt.c.hypo[4])
-  c13.out = run_nsim_for_one_combo(read_cov(baseline[1]), as.numeric(baseline[5]), as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                   as.numeric(baseline[4]), as.numeric(baseline[7]), nsim, baseline[1], baseline[2], alt.c.hypo[4])
-  
-  c.hypo = set_c.hypo(baseline[3])
-  
-  # loop through c.des
-  c14.out = run_nsim_for_one_combo(read_cov(baseline[1]), as.numeric(baseline[5]), as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                  alt.c.hypo.des[1], as.numeric(baseline[7]), nsim, baseline[1], baseline[2], baseline[3])
-  
-  c15.out = run_nsim_for_one_combo(read_cov(baseline[1]), as.numeric(baseline[5]), as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                   alt.c.hypo.des[2], as.numeric(baseline[7]), nsim, baseline[1], baseline[2], baseline[3])
-  
-  c16.out = run_nsim_for_one_combo(read_cov(baseline[1]), as.numeric(baseline[5]), as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                   alt.c.hypo.des[3], as.numeric(baseline[7]), nsim, baseline[1], baseline[2], baseline[3])
-  
-  # loop through other gammas
-  c17.out = run_nsim_for_one_combo(read_cov(baseline[1]), alt.gamma[1], as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                  as.numeric(baseline[4]), as.numeric(baseline[7]), nsim, baseline[1], baseline[2], baseline[3])
-  
-  c18.out = run_nsim_for_one_combo(read_cov(baseline[1]), alt.gamma[2], as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                   as.numeric(baseline[4]), as.numeric(baseline[7]), nsim, baseline[1], baseline[2], baseline[3])
-  
-  # loop through sample sizes
-  c19.out = run_nsim_for_one_combo(read_cov(baseline[1]), as.numeric(baseline[5]), alt.sample.size[1], x.hypo, x.des, c.hypo,
-                                  as.numeric(baseline[4]), as.numeric(baseline[7]), nsim, baseline[1], baseline[2], baseline[3])
-  
-  c20.out = run_nsim_for_one_combo(read_cov(baseline[1]), as.numeric(baseline[5]), alt.sample.size[2], x.hypo, x.des, c.hypo,
-                                   as.numeric(baseline[4]), as.numeric(baseline[7]), nsim, baseline[1], baseline[2], baseline[3])
-  
-  # loop through rsquared
-  c21.out = run_nsim_for_one_combo(read_cov(baseline[1]), as.numeric(baseline[5]), as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                  as.numeric(baseline[4]), alt.rsquared[1], nsim, baseline[1], baseline[2], baseline[3])
-  
-  # output: list of 1000 row dataframes
-  return(list(
-    baseline = c1.out, 
-    observed = c2.out, XtC = c3.out, Inc = c4.out, Dec = c5.out,
-    x1 = c6.out, x3 = c7.out, all.x = c8.out, no.x = c9.out,
-    c2 = c10.out, c3 = c11.out, all.c = c12.out, no.c = c13.out,
-    cdes.0.05 = c14.out, cdes.0.1 = c15.out, cdes.0.5 = c16.out,
-    gamma1 = c17.out, gamma25 = c18.out,
-    samples100 = c19.out, samples1000 = c20.out,
-    rsq0.001 = c21.out
-  ))
-}
-
-test_run = run_noisy_sims_baseline1(baseline, cor.structure.options, x.hypo.options, c.hypo.options, c.hypo.des, gamma.options, sample.size.options, rsquared.options, 0.1, 10)
-saveRDS(test_run, file = "testRun.rds")
-test_run_readin = readRDS("testRun.rds")
-
-set.seed(2512)
-full_run = run_noisy_sims_baseline1(baseline, cor.structure.options, x.hypo.options, c.hypo.options, c.hypo.des, gamma.options, sample.size.options, rsquared.options, 0.1, 1000)
-saveRDS(full_run, file = "baseline1FullRun.rds")
-
-################################################################################
-
-# cor, x.hypo, c.hypo, c.des, gamma, sample size, r^2
-baseline = c("Decreasing", "NULL", "All", 0.2, 2, 500, 0.1) # numbers converted to string here - be carefuk when using later
-x.des = c(0.1) # stays constant for all
-
-# delete baseline from options
-cor.structure.options = c("Observed(ish)", "X to C greater", "C to X greater", "Increasing")
-x.hypo.options = c("x1", "x2", "x3", "A")
-c.hypo.options = c("c1", "c2", "c3") # no c none as double null
-c.hypo.des = c(0.05, 0.1, 0.5)
-gamma.options = c(1,25)
-sample.size.options = c(100,1000)
-rsquared.options = c( 0.01)
-
-
-run_noisy_sims_baseline2 = function(baseline, alt.cor, alt.x.hypo, alt.c.hypo, alt.c.hypo.des, alt.gamma, alt.sample.size, alt.rsquared, x.des, nsim){
-  
-  # run baseline
-  
-  # set up hypos
-  x.hypo = set_x.hypo(baseline[2])
-  c.hypo = set_c.hypo(baseline[3])
-  
-  c1.out = run_nsim_for_one_combo(read_cov(baseline[1]), as.numeric(baseline[5]), as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                  as.numeric(baseline[4]), as.numeric(baseline[7]), nsim, baseline[1], baseline[2], baseline[3])
-  
-  # loop through cor.structures
-  c2.out = run_nsim_for_one_combo(read_cov(alt.cor[1]), as.numeric(baseline[5]), as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                  as.numeric(baseline[4]), as.numeric(baseline[7]), nsim, alt.cor[1], baseline[2], baseline[3])
-  
-  c3.out = run_nsim_for_one_combo(read_cov(alt.cor[2]), as.numeric(baseline[5]), as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                  as.numeric(baseline[4]), as.numeric(baseline[7]), nsim, alt.cor[2], baseline[2], baseline[3])
-  
-  c4.out = run_nsim_for_one_combo(read_cov(alt.cor[3]), as.numeric(baseline[5]), as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                  as.numeric(baseline[4]), as.numeric(baseline[7]), nsim, alt.cor[3], baseline[2], baseline[3])
-  
-  c5.out = run_nsim_for_one_combo(read_cov(alt.cor[4]), as.numeric(baseline[5]), as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                  as.numeric(baseline[4]), as.numeric(baseline[7]), nsim, alt.cor[4], baseline[2], baseline[3])
-  
-  # loop through x.hypos
-  x.hypo = set_x.hypo(alt.x.hypo[1])
-  c6.out = run_nsim_for_one_combo(read_cov(baseline[1]), as.numeric(baseline[5]), as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                  as.numeric(baseline[4]), as.numeric(baseline[7]), nsim, baseline[1], alt.x.hypo[1], baseline[3])
-  
-  x.hypo = set_x.hypo(alt.x.hypo[2])
-  c7.out = run_nsim_for_one_combo(read_cov(baseline[1]), as.numeric(baseline[5]), as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                  as.numeric(baseline[4]), as.numeric(baseline[7]), nsim, baseline[1], alt.x.hypo[2], baseline[3])
-  
-  x.hypo = set_x.hypo(alt.x.hypo[3])
-  c8.out = run_nsim_for_one_combo(read_cov(baseline[1]), as.numeric(baseline[5]), as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                  as.numeric(baseline[4]), as.numeric(baseline[7]), nsim, baseline[1], alt.x.hypo[3], baseline[3])
-  
-  x.hypo = set_x.hypo(alt.x.hypo[4])
-  c9.out = run_nsim_for_one_combo(read_cov(baseline[1]), as.numeric(baseline[5]), as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                  as.numeric(baseline[4]), as.numeric(baseline[7]), nsim, baseline[1], alt.x.hypo[4], baseline[3])
-  
-  x.hypo = set_x.hypo(baseline[2])
-  
-  # loop through c.hypos
-  c.hypo = set_c.hypo(alt.c.hypo[1])
-  c10.out = run_nsim_for_one_combo(read_cov(baseline[1]), as.numeric(baseline[5]), as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                   as.numeric(baseline[4]), as.numeric(baseline[7]), nsim, baseline[1], baseline[2], alt.c.hypo[1])
-  
-  c.hypo = set_c.hypo(alt.c.hypo[2])
-  c11.out = run_nsim_for_one_combo(read_cov(baseline[1]), as.numeric(baseline[5]), as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                   as.numeric(baseline[4]), as.numeric(baseline[7]), nsim, baseline[1], baseline[2], alt.c.hypo[2])
-  
-  c.hypo = set_c.hypo(alt.c.hypo[3])
-  c12.out = run_nsim_for_one_combo(read_cov(baseline[1]), as.numeric(baseline[5]), as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                   as.numeric(baseline[4]), as.numeric(baseline[7]), nsim, baseline[1], baseline[2], alt.c.hypo[3])
-  
-  c.hypo = set_c.hypo(baseline[3])
-  
-  # loop through c.des
-  c14.out = run_nsim_for_one_combo(read_cov(baseline[1]), as.numeric(baseline[5]), as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                   alt.c.hypo.des[1], as.numeric(baseline[7]), nsim, baseline[1], baseline[2], baseline[3])
-  
-  c15.out = run_nsim_for_one_combo(read_cov(baseline[1]), as.numeric(baseline[5]), as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                   alt.c.hypo.des[2], as.numeric(baseline[7]), nsim, baseline[1], baseline[2], baseline[3])
-  
-  c16.out = run_nsim_for_one_combo(read_cov(baseline[1]), as.numeric(baseline[5]), as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                   alt.c.hypo.des[3], as.numeric(baseline[7]), nsim, baseline[1], baseline[2], baseline[3])
-  
-  # loop through other gammas
-  c17.out = run_nsim_for_one_combo(read_cov(baseline[1]), alt.gamma[1], as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                   as.numeric(baseline[4]), as.numeric(baseline[7]), nsim, baseline[1], baseline[2], baseline[3])
-  
-  c18.out = run_nsim_for_one_combo(read_cov(baseline[1]), alt.gamma[2], as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                   as.numeric(baseline[4]), as.numeric(baseline[7]), nsim, baseline[1], baseline[2], baseline[3])
-  
-  # loop through sample sizes
-  c19.out = run_nsim_for_one_combo(read_cov(baseline[1]), as.numeric(baseline[5]), alt.sample.size[1], x.hypo, x.des, c.hypo,
-                                   as.numeric(baseline[4]), as.numeric(baseline[7]), nsim, baseline[1], baseline[2], baseline[3])
-  
-  c20.out = run_nsim_for_one_combo(read_cov(baseline[1]), as.numeric(baseline[5]), alt.sample.size[2], x.hypo, x.des, c.hypo,
-                                   as.numeric(baseline[4]), as.numeric(baseline[7]), nsim, baseline[1], baseline[2], baseline[3])
-  
-  # loop through rsquared
-  c21.out = run_nsim_for_one_combo(read_cov(baseline[1]), as.numeric(baseline[5]), as.numeric(baseline[6]), x.hypo, x.des, c.hypo,
-                                   as.numeric(baseline[4]), alt.rsquared[1], nsim, baseline[1], baseline[2], baseline[3])
-  
-  # output: list of 1000 row dataframes
-  return(list(
-    baseline = c1.out, 
-    observed = c2.out, XtC = c3.out, CtX = c4.out, Inc = c5.out,
-    x1 = c6.out, x2 = c7.out, x3 = c8.out, all.x = c9.out,
-    c1 = c10.out, c2 = c11.out, c3 = c12.out,
-    cdes.0.05 = c14.out, cdes.0.1 = c15.out, cdes.0.5 = c16.out,
-    gamma1 = c17.out, gamma25 = c18.out,
-    samples100 = c19.out, samples1000 = c20.out,
-    rsq0.001 = c21.out
-  ))
-}
-
-set.seed(2512)
-full_run = run_noisy_sims_baseline2(baseline, cor.structure.options, x.hypo.options, c.hypo.options, c.hypo.des, gamma.options, sample.size.options, rsquared.options, 0.1, 1000)
-saveRDS(full_run, file = "baseline2FullRun.rds")
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 ############################ observed ish baseline #############################
 # cor, x.hypo, c.hypo, c.des, gamma, sample size, r^2
@@ -674,4 +624,4 @@ run_noisy_sims_baseline3 = function(baseline, alt.cor, alt.x.hypo, alt.c.hypo, a
 
 set.seed(2512)
 full_run = run_noisy_sims_baseline3(baseline, cor.structure.options, x.hypo.options, c.hypo.options, c.hypo.des, gamma.options, sample.size.options, rsquared.options, 0.1, 1000)
-saveRDS(full_run, file = "baselineCorrectionsFullRun.rds")
+saveRDS(full_run, file = "baselineTstatCorrectionsFullRun.rds")
